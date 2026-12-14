@@ -1456,4 +1456,139 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .product-apk-meta:empty{
   display:none;
 }
+.ovaai-tagline{
+  font-weight:800;
+  color:#3130bc!important;
+  font-size:12.5px!important;
+  margin-bottom:8px!important;
+  flex:0 0 auto!important;
+}
+.ovaai-details{
+  border:1px solid #e1e5f7;
+  border-radius:12px;
+  background:#f8f9ff;
+  margin:2px 0 14px;
+}
+.ovaai-details summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 13px;
+  font-size:12px;
+  font-weight:800;
+  color:#252a82;
+  cursor:pointer;
+  list-style:none;
+}
+.ovaai-details summary::-webkit-details-marker{display:none}
+.ovaai-chevron{
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  background:#e6e9ff;
+  color:#3130bc;
+  display:grid;
+  place-items:center;
+  font-size:14px;
+  font-weight:700;
+  flex-shrink:0;
+  transition:transform .2s;
+}
+.ovaai-details[open] .ovaai-chevron{transform:rotate(45deg)}
+.ovaai-about{
+  padding:4px 13px 14px;
+  display:grid;
+  gap:12px;
+  border-top:1px solid #e5e8f8;
+}
+.ovaai-about p{
+  font-size:12px!important;
+  line-height:1.6;
+  margin-bottom:6px!important;
+  flex:0 0 auto!important;
+}
+.ovaai-intro p:last-child,
+.ovaai-block p:last-child{margin-bottom:0!important}
+.ovaai-heading{
+  font-family:Manrope,sans-serif;
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:-.02em;
+  color:#11164d;
+  margin:4px 0 6px;
+}
+.ovaai-features{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+}
+.ovaai-feature{
+  background:#fff;
+  border:1px solid #e2e6f7;
+  border-radius:10px;
+  padding:10px;
+  display:grid;
+  gap:4px;
+}
+.ovaai-feature strong{
+  font-size:11.5px;
+  color:#141a64;
+  font-family:Manrope,sans-serif;
+}
+.ovaai-feature span{
+  font-size:11px;
+  color:#5b6686;
+  line-height:1.45;
+}
+.ovaai-foot{
+  border-top:1px solid #e2e6f7;
+  padding-top:10px;
+  display:grid;
+  gap:3px;
+}
+.ovaai-brand-line{
+  font-weight:800;
+  color:#141a64!important;
+  margin:0!important;
+}
+.ovaai-developer{
+  font-weight:700;
+  color:#3130bc!important;
+  margin:0!important;
+}
+.ovaai-disclaimer{
+  font-size:10.5px!important;
+  color:#6a7593!important;
+  margin:4px 0 0!important;
+}
+@media(max-width:560px){
+  .ovaai-features{grid-template-columns:1fr}
+}
+.product-actions{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-top:auto;
+  padding-top:12px;
+  border-top:1px solid #eceef8;
+}
+.product-share-target{
+  scroll-margin-top:108px;
+  transition:box-shadow .25s,border-color .25s;
+}
+.product-share-target:target,
+.product-share-target.is-hash-target{
+  border-color:#3130bc;
+  box-shadow:0 0 0 4px rgba(49,48,188,.16),0 18px 46px rgba(10,16,84,.12);
+}
+.art-custom-apk{
+  background:radial-gradient(circle at 75% 18%,#9499f778,transparent 48%),linear-gradient(135deg,#0c1054,#242694 65%,#3130bc);
+}
+.art-custom-apk .product-art-caption{
+  color:#e7e9ff;
+}
+
 

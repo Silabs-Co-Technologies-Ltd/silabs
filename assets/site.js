@@ -156,7 +156,9 @@
     });
   }
 
-  document.querySelectorAll(".director-share-btn").forEach(function (button) {
+  function attachShareButton(button, eventType) {
+    if (!button || button.dataset.shareBound === "1") { return; }
+    button.dataset.shareBound = "1";
     var label = button.querySelector("span");
     var defaultText = label ? label.textContent : "Share";
     var resetTimer;
@@ -172,18 +174,27 @@
     }
 
     button.addEventListener("click", function () {
-      var targetId = button.getAttribute("data-share-id") || "directors";
-      var name = button.getAttribute("data-share-name") || "Silabs Leadership";
-      var role = button.getAttribute("data-share-role") || "Board of Directors";
-      var shareUrl = SITE_ORIGIN + "/#" + targetId;
+      var targetId = button.getAttribute("data-share-id")
+        || button.getAttribute("data-product-share-id")
+        || "directors";
+      var name = button.getAttribute("data-share-name")
+        || button.getAttribute("data-product-share-name")
+        || "Silabs";
+      var role = button.getAttribute("data-share-role")
+        || button.getAttribute("data-product-share-role")
+        || "Android APK";
+      var customUrl = button.getAttribute("data-share-url");
+      var customPitch = button.getAttribute("data-share-pitch");
+      var shareUrl = customUrl || (SITE_ORIGIN + "/#" + targetId);
       var title = name + " — " + role + " | Silabs And Co Technologies Ltd";
+      var shareText = customPitch || (name + " (" + role + ") at Silabs And Co Technologies Ltd");
 
-      trackEvent("director_share", name);
+      trackEvent(eventType, name);
 
       if (window.navigator && typeof window.navigator.share === "function") {
         window.navigator.share({
           title: title,
-          text: name + " (" + role + ") at Silabs And Co Technologies Ltd",
+          text: shareText,
           url: shareUrl
         }).catch(function (err) {
           if (err && err.name === "AbortError") { return; }
@@ -194,6 +205,14 @@
 
       copyShareLink(shareUrl).then(markCopied).catch(function () {});
     });
+  }
+
+  document.querySelectorAll(".director-share-btn:not(.product-share-btn)").forEach(function (button) {
+    attachShareButton(button, "director_share");
+  });
+
+  document.querySelectorAll(".product-share-btn").forEach(function (button) {
+    attachShareButton(button, "product_share");
   });
 
   function formatApkSize(bytes) {
@@ -203,15 +222,194 @@
     return num + " B";
   }
 
-  if (typeof window.fetch === "function" && document.querySelector("[data-apk-app]")) {
+  function createShareSvg() {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    [[18, 5], [6, 12], [18, 19]].forEach(function (pt) {
+      var c = document.createElementNS(ns, "circle");
+      c.setAttribute("cx", String(pt[0]));
+      c.setAttribute("cy", String(pt[1]));
+      c.setAttribute("r", "3");
+      svg.appendChild(c);
+    });
+    var path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function isSafeApkDownloadUrl(url) {
+    return typeof url === "string" && url.indexOf("/portal/download.php?app=") === 0;
+  }
+
+  function buildCustomApkCard(app) {
+    var article = document.createElement("article");
+    article.className = "product-card product-custom-apk product-share-target";
+    article.id = "product-" + app.id;
+    article.setAttribute("data-apk-app", app.id);
+    article.setAttribute("data-custom-apk-card", "1");
+
+    var upper = document.createElement("div");
+    upper.className = "product-card-upper";
+    var cat = document.createElement("span");
+    cat.className = "product-category";
+    cat.textContent = app.category || "MOBILE APPLICATION · ANDROID";
+    var statusPill = document.createElement("span");
+    statusPill.className = "status-pill status-live";
+    statusPill.textContent = "Android APK ready";
+    upper.appendChild(cat);
+    upper.appendChild(statusPill);
+
+    var art = document.createElement("div");
+    art.className = "product-art art-custom-apk";
+    var phone = document.createElement("div");
+    phone.className = "apk-phone-mock";
+    phone.setAttribute("aria-hidden", "true");
+
+    var phoneTop = document.createElement("div");
+    phoneTop.className = "apk-phone-top";
+    var phoneTitle = document.createElement("span");
+    phoneTitle.textContent = app.name || app.id;
+    var phoneBadge = document.createElement("i");
+    phoneBadge.textContent = "APK";
+    phoneTop.appendChild(phoneTitle);
+    phoneTop.appendChild(phoneBadge);
+
+    var tiles = document.createElement("div");
+    tiles.className = "apk-wave-bars";
+    for (var i = 0; i < 5; i += 1) {
+      tiles.appendChild(document.createElement("span"));
+    }
+
+    var phoneFoot = document.createElement("div");
+    phoneFoot.className = "apk-phone-foot";
+    var footVer = document.createElement("span");
+    footVer.textContent = "v" + (app.version || "1.0.0");
+    var footPlat = document.createElement("b");
+    footPlat.textContent = "Android";
+    phoneFoot.appendChild(footVer);
+    phoneFoot.appendChild(footPlat);
+
+    phone.appendChild(phoneTop);
+    phone.appendChild(tiles);
+    phone.appendChild(phoneFoot);
+
+    var caption = document.createElement("span");
+    caption.className = "product-art-caption";
+    caption.textContent = String(app.name || app.id).toUpperCase() + " · ANDROID APP";
+
+    art.appendChild(phone);
+    art.appendChild(caption);
+
+    var textWrap = document.createElement("div");
+    textWrap.className = "product-text";
+    var h3 = document.createElement("h3");
+    h3.textContent = app.name || app.id;
+    var desc = document.createElement("p");
+    desc.textContent = app.description || "Android application published by Silabs And Co Technologies Ltd. Install directly from the verified APK build.";
+
+    var metaEl = document.createElement("small");
+    metaEl.className = "product-apk-meta";
+    var metaParts = ["v" + (app.version || "1.0.0"), formatApkSize(app.sizeBytes)];
+    if (app.notes) { metaParts.push(app.notes); }
+    metaEl.textContent = metaParts.join(" · ");
+
+    var actions = document.createElement("div");
+    actions.className = "product-actions";
+
+    if (isSafeApkDownloadUrl(app.downloadUrl)) {
+      var dlLink = document.createElement("a");
+      dlLink.className = "product-link";
+      dlLink.setAttribute("href", app.downloadUrl);
+      if (app.downloadFilename) {
+        dlLink.setAttribute("download", app.downloadFilename);
+      }
+      dlLink.textContent = "Download APK (v" + (app.version || "1.0.0") + ") ↓";
+      dlLink.addEventListener("click", function () {
+        trackEvent("product_click", app.name || app.id);
+      });
+      actions.appendChild(dlLink);
+    }
+
+    var shareBtn = document.createElement("button");
+    shareBtn.type = "button";
+    shareBtn.className = "director-share-btn product-share-btn";
+    shareBtn.setAttribute("data-product-share-id", "product-" + app.id);
+    shareBtn.setAttribute("data-product-share-name", app.name || app.id);
+    shareBtn.setAttribute("data-product-share-role", "Android APK v" + (app.version || "1.0.0"));
+    if (app.shareUrl && app.shareUrl.indexOf(SITE_ORIGIN + "/#product-") === 0) {
+      shareBtn.setAttribute("data-share-url", app.shareUrl);
+    }
+    shareBtn.setAttribute("aria-label", "Share link for " + (app.name || app.id));
+    shareBtn.appendChild(createShareSvg());
+    var shareLabel = document.createElement("span");
+    shareLabel.textContent = "Share link";
+    shareBtn.appendChild(shareLabel);
+    attachShareButton(shareBtn, "product_share");
+    actions.appendChild(shareBtn);
+
+    textWrap.appendChild(h3);
+    textWrap.appendChild(desc);
+    textWrap.appendChild(metaEl);
+    textWrap.appendChild(actions);
+
+    article.appendChild(upper);
+    article.appendChild(art);
+    article.appendChild(textWrap);
+    return article;
+  }
+
+  var productsGrid = document.querySelector(".products-grid");
+  function isSafeExternalProductUrl(url) {
+    return typeof url === "string" && /^https?:\/\//i.test(url);
+  }
+
+  if (typeof window.fetch === "function" && productsGrid) {
+    window.fetch("/portal/product-shares.php", { cache: "no-store" })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.products)) { return; }
+        data.products.forEach(function (item) {
+          if (!item || !item.slug) { return; }
+          var card = document.getElementById("product-" + item.slug)
+            || productsGrid.querySelector('[data-product-slug="' + item.slug + '"]');
+          if (!card) { return; }
+          var shareBtn = card.querySelector(".product-share-btn");
+          if (shareBtn) {
+            shareBtn.hidden = item.shareEnabled === false;
+            if (item.sharePitch) {
+              shareBtn.setAttribute("data-share-pitch", item.sharePitch);
+            }
+            if (item.shareUrl && item.shareUrl.indexOf(SITE_ORIGIN + "/#product-") === 0) {
+              shareBtn.setAttribute("data-share-url", item.shareUrl);
+            }
+          }
+          if (!card.hasAttribute("data-apk-app") && isSafeExternalProductUrl(item.targetUrl)) {
+            var linkEl = card.querySelector(".product-link");
+            if (linkEl && linkEl.getAttribute("href") !== item.targetUrl) {
+              linkEl.setAttribute("href", item.targetUrl);
+            }
+          }
+        });
+      })
+      .catch(function () {});
+
     window.fetch("/portal/apks.php", { cache: "no-store" })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (data) {
         if (!data || !data.apps) { return; }
-        document.querySelectorAll("[data-apk-app]").forEach(function (card) {
+
+        document.querySelectorAll("[data-apk-app]:not([data-custom-apk-card])").forEach(function (card) {
           var appId = card.getAttribute("data-apk-app");
           var info = data.apps[appId];
-          if (!info || !info.downloadUrl) { return; }
+          if (!info || !isSafeApkDownloadUrl(info.downloadUrl)) { return; }
 
           var statusEl = card.querySelector("[data-apk-status]");
           if (statusEl) {
@@ -234,6 +432,29 @@
             }
             linkEl.removeAttribute("data-enquiry-service");
             linkEl.textContent = "Download APK (v" + (info.version || "1.0.0") + ") ↓";
+          }
+
+          var shareBtn = card.querySelector(".product-share-btn");
+          if (shareBtn) {
+            shareBtn.setAttribute("data-product-share-role", "Android APK v" + (info.version || "1.0.0"));
+            if (info.shareUrl && info.shareUrl.indexOf(SITE_ORIGIN + "/#product-") === 0) {
+              shareBtn.setAttribute("data-share-url", info.shareUrl);
+            }
+          }
+        });
+
+        productsGrid.querySelectorAll("[data-custom-apk-card]").forEach(function (stale) {
+          stale.remove();
+        });
+
+        var customApps = Array.isArray(data.customApps) ? data.customApps : [];
+        customApps.forEach(function (app) {
+          if (!app || !app.id || !isSafeApkDownloadUrl(app.downloadUrl)) { return; }
+          var customCard = buildCustomApkCard(app);
+          productsGrid.appendChild(customCard);
+          if (window.location && window.location.hash === "#product-" + app.id) {
+            customCard.classList.add("is-hash-target");
+            customCard.scrollIntoView({ behavior: "smooth", block: "center" });
           }
         });
       })

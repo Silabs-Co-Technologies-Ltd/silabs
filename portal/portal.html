@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261207-3">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261214-2">
   <title>Silabs Workspace | Silabs And Co Technologies Ltd</title>
 </head>
 <body>
@@ -38,7 +38,7 @@
         <form id="auth-form" class="portal-form">
           <label id="setup-name-wrap" class="hidden">
             <span>Full name</span>
-            <input id="auth-display-name" type="text" maxlength="80" placeholder="Mr. Simeon Serverun">
+            <input id="auth-display-name" type="text" maxlength="80" placeholder="Mr. Sarverun Simeon Tertese">
           </label>
           <label>
             <span>Username</span>
@@ -60,7 +60,11 @@
     <section id="workspace-view" class="hidden">
       <nav id="workspace-tabs" class="workspace-tabs" aria-label="Workspace sections">
         <button class="workspace-tab is-active" type="button" data-tab="overview">Overview &amp; Analytics</button>
-        <button class="workspace-tab" type="button" data-tab="directory">Board &amp; Share Links</button>
+        <button id="tab-finance-btn" class="workspace-tab hidden" type="button" data-tab="finance">Financial Management</button>
+        <button id="tab-workspace-btn" class="workspace-tab hidden" type="button" data-tab="workspace">Role Workspaces</button>
+        <button class="workspace-tab" type="button" data-tab="customers">Customers</button>
+        <button class="workspace-tab" type="button" data-tab="requests">Role Requests <span id="requests-badge" class="tab-count-badge hidden">0</span></button>
+        <button class="workspace-tab" type="button" data-tab="directory">Product &amp; Executive Shares</button>
         <button class="workspace-tab" type="button" data-tab="notices">Team Notices</button>
         <button class="workspace-tab" type="button" data-tab="apks">Mobile APKs</button>
         <button id="tab-users-btn" class="workspace-tab hidden" type="button" data-tab="users">User Management</button>
@@ -83,7 +87,7 @@
 
         <section class="portal-kpis" aria-label="Key metrics">
           <article class="kpi-card"><span>Total Page Views</span><strong id="kpi-views">0</strong><small id="kpi-views-7">0 in the last 7 days</small></article>
-          <article class="kpi-card"><span>Director Card Shares</span><strong id="kpi-shares">0</strong><small>Organogram &amp; mandate links</small></article>
+          <article class="kpi-card"><span>Executive Card Shares</span><strong id="kpi-shares">0</strong><small>Profile &amp; mandate links</small></article>
           <article class="kpi-card"><span>Enquiry Submissions</span><strong id="kpi-enquiries">0</strong><small id="kpi-enquiry-split">0 WhatsApp · 0 Email</small></article>
           <article class="kpi-card"><span>Product &amp; Partner Clicks</span><strong id="kpi-products">0</strong><small>Outbound ecosystem visits</small></article>
         </section>
@@ -98,7 +102,7 @@
 
         <section class="portal-grid-2">
           <article class="portal-panel">
-            <div class="panel-head"><h2>Most Shared Director Cards</h2><span>silabs.com.ng/#director-*</span></div>
+            <div class="panel-head"><h2>Most Shared Executive Cards</h2><span>silabs.com.ng/#director-*</span></div>
             <div id="list-directors"></div>
           </article>
           <article class="portal-panel">
@@ -121,16 +125,62 @@
         </section>
       </div>
 
+      <div id="panel-finance" class="tab-panel hidden"></div>
+
+      <div id="panel-workspace" class="tab-panel hidden"></div>
+
+      <div id="panel-customers" class="tab-panel hidden"></div>
+
+      <div id="panel-requests" class="tab-panel hidden"></div>
+
       <div id="panel-directory" class="tab-panel hidden">
         <div class="portal-dash-top">
           <div>
-            <span class="portal-kicker">EXECUTIVE GOVERNANCE</span>
-            <h1>Board Directory &amp; Shareable Cards</h1>
+            <span class="portal-kicker">PRODUCT &amp; EXECUTIVE SHARING</span>
+            <h1>Product Shares &amp; Executive Cards</h1>
           </div>
         </div>
+        <section id="product-shares-kpis" class="portal-kpis"></section>
         <section class="portal-panel">
           <div class="panel-head">
-            <h2>Direct Director Profile URLs</h2>
+            <h2>Product Share Links &amp; Controls</h2>
+            <span>Public cards at https://silabs.com.ng/#product-*</span>
+          </div>
+          <div id="product-shares-grid" class="product-shares-grid"></div>
+          <div id="product-share-compose" class="budget-divider hidden">
+            <h3 style="font-family:Manrope,sans-serif;font-size:15px;margin:0 0 12px;">Add Custom Shareable Product Link</h3>
+            <form id="product-share-form" class="portal-form">
+              <div class="portal-form-grid">
+                <label>
+                  <span>Product Name</span>
+                  <input id="prs-name" type="text" required maxlength="80" placeholder="e.g. Silabs Pay">
+                </label>
+                <label>
+                  <span>URL Slug (optional)</span>
+                  <input id="prs-slug" type="text" maxlength="40" pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="e.g. silabs-pay">
+                </label>
+                <label>
+                  <span>Category</span>
+                  <input id="prs-category" type="text" maxlength="50" value="Digital Product" placeholder="e.g. Financial Technology">
+                </label>
+                <label>
+                  <span>Target URL</span>
+                  <input id="prs-target-url" type="url" required maxlength="240" placeholder="https://silabs.com.ng/#products">
+                </label>
+              </div>
+              <label>
+                <span>Share Pitch Message</span>
+                <textarea id="prs-pitch" rows="2" maxlength="200" placeholder="Short summary shown when team members or visitors share this product link..."></textarea>
+              </label>
+              <div>
+                <button class="portal-btn portal-btn-primary portal-btn-sm" type="submit">Add Product Share Link</button>
+              </div>
+            </form>
+          </div>
+        </section>
+        <section class="portal-panel">
+          <div class="panel-head">
+            <h2>Direct Executive Profile URLs</h2>
             <span>Canonical domain: https://silabs.com.ng</span>
           </div>
           <div id="directory-grid" class="directory-grid"></div>
@@ -190,19 +240,40 @@
           <div id="apks-grid" class="apks-grid"></div>
         </section>
         <section id="apk-upload-panel" class="portal-panel hidden">
-          <div class="panel-head"><h2>Upload or Replace APK</h2><span>Admin-only · .apk up to 100 MB</span></div>
+          <div class="panel-head"><h2>Upload, Replace, or Add Custom APK</h2><span>Admin-only · .apk up to 100 MB</span></div>
           <form id="apk-upload-form" class="portal-form">
             <div class="portal-form-grid">
               <label>
                 <span>Target product</span>
                 <select id="apk-app-id" required>
-                  <option value="ovaai">OvaAI</option>
-                  <option value="minimids">Minimids</option>
+                  <option value="ovaai">OvaAI (Built-in)</option>
+                  <option value="minimids">Minimids (Built-in)</option>
+                  <option value="__custom__">+ Add custom Android app</option>
                 </select>
               </label>
               <label>
                 <span>Version label</span>
                 <input id="apk-version" type="text" required maxlength="32" value="1.0.0" placeholder="e.g. 1.0.0">
+              </label>
+            </div>
+            <div id="apk-custom-fields" class="apk-custom-fields hidden">
+              <div class="portal-form-grid">
+                <label>
+                  <span>Custom app name</span>
+                  <input id="apk-custom-name" type="text" maxlength="60" placeholder="e.g. Silabs FieldKit">
+                </label>
+                <label>
+                  <span>URL slug (optional)</span>
+                  <input id="apk-custom-slug" type="text" maxlength="40" pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="e.g. silabs-fieldkit">
+                </label>
+              </div>
+              <label>
+                <span>Category badge</span>
+                <input id="apk-custom-category" type="text" maxlength="48" placeholder="MOBILE APPLICATION · ANDROID">
+              </label>
+              <label>
+                <span>Short product description</span>
+                <textarea id="apk-custom-description" rows="2" maxlength="240" placeholder="Describe what this Android application does for visitors on silabs.com.ng/#products..."></textarea>
               </label>
             </div>
             <label>
@@ -232,26 +303,40 @@
           <article class="kpi-card"><span>Workspace Accounts</span><strong id="users-total">0</strong><small id="users-storage-note">Stored server-side</small></article>
           <article class="kpi-card"><span>Active Members</span><strong id="users-active">0</strong><small>Permitted to sign in</small></article>
           <article class="kpi-card"><span>Administrators</span><strong id="users-admins">0</strong><small>Full user &amp; system control</small></article>
-          <article class="kpi-card"><span>Roles Supported</span><strong>3</strong><small>Admin · Editor · Viewer</small></article>
+          <article class="kpi-card"><span>Custom Workspaces</span><strong>9</strong><small>Tailored role toolkits</small></article>
         </section>
         <section class="portal-panel">
-          <div class="panel-head"><h2>Add Team Member</h2><span>Passwords hashed automatically on the server</span></div>
+          <div class="panel-head"><h2>Add Team Member</h2><span>Assign access permission &amp; dedicated role workspace</span></div>
           <form id="create-user-form" class="portal-form">
             <div class="portal-form-grid">
               <label>
                 <span>Full name</span>
-                <input id="new-user-name" type="text" required maxlength="80" placeholder="e.g. Mr. Ishaq Muhammad Idris">
+                <input id="new-user-name" type="text" required maxlength="80" placeholder="e.g. Miss. Simon Nancy Mshellia">
               </label>
               <label>
                 <span>Username</span>
-                <input id="new-user-username" type="text" required maxlength="40" pattern="[A-Za-z0-9._-]{2,40}" placeholder="e.g. ishaq.idris">
+                <input id="new-user-username" type="text" required maxlength="40" pattern="[A-Za-z0-9._-]{2,40}" placeholder="e.g. nancy.cfo">
               </label>
               <label>
-                <span>Role</span>
+                <span>Permission level</span>
                 <select id="new-user-role">
-                  <option value="viewer">Viewer (Read-only analytics &amp; notices)</option>
-                  <option value="editor">Editor (Analytics + post/remove notices)</option>
-                  <option value="admin">Admin (Full workspace &amp; user management)</option>
+                  <option value="editor">Editor (Can edit assigned role workspace &amp; notices)</option>
+                  <option value="viewer">Viewer (Read-only across allowed views)</option>
+                  <option value="admin">Admin (Full workspace, users, APKs &amp; system control)</option>
+                </select>
+              </label>
+              <label>
+                <span>Role Workspace</span>
+                <select id="new-user-ws-role">
+                  <option value="admin">Admin — System Administrator</option>
+                  <option value="ceo">CEO &amp; CTO — Executive &amp; Engineering Hub</option>
+                  <option value="coo">COO — Operations &amp; SOP Tools</option>
+                  <option value="cfo">CFO — Financial Tools &amp; Ledger</option>
+                  <option value="ciso">Comms &amp; CISO — Security &amp; Compliance</option>
+                  <option value="cpo">CPO — Project Management Tools</option>
+                  <option value="cmo">CMO — Marketing &amp; Sales Pipeline</option>
+                  <option value="chro">CHRO — HR &amp; People Tools</option>
+                  <option value="general">Team — General Overview &amp; Notices</option>
                 </select>
               </label>
               <label>
@@ -265,13 +350,14 @@
           </form>
         </section>
         <section class="portal-panel">
-          <div class="panel-head"><h2>Team Accounts</h2><span>Manage roles, status, and password resets</span></div>
+          <div class="panel-head"><h2>Team Accounts</h2><span>Manage role workspaces, permissions, and password resets</span></div>
           <div id="users-table-wrap"></div>
         </section>
       </div>
     </section>
   </main>
 
-  <script src="/portal/portal.js?v=20261207-3" defer></script>
+  <script src="/portal/finance-charts.js?v=20261214-1" defer></script>
+  <script src="/portal/portal.js?v=20261214-2" defer></script>
 </body>
 </html>

@@ -10,10 +10,20 @@ const __dirname = path.dirname(__filename);
 const PORTAL_DIR = path.resolve(__dirname, 'portal');
 const DATA_DIR = path.resolve(PORTAL_DIR, 'data');
 const UPLOADS_DIR = path.resolve(PORTAL_DIR, 'uploads');
-const ALLOWED_APPS = new Map([
-  ['ovaai', 'OvaAI'],
-  ['minimids', 'Minimids'],
+const BUILTIN_APPS = new Map([
+  ['ovaai', {
+    name: 'OvaAI',
+    category: 'MOBILE APPLICATION · ANDROID',
+    description: 'OvaAI is a simple, accessible photo-editing application designed to help everyone create better-looking photographs without needing professional design or editing skills.',
+  }],
+  ['minimids', {
+    name: 'Minimids',
+    category: 'MOBILE APPLICATION · ANDROID',
+    description: 'Lightweight Android application crafted by Silabs for focused everyday mobile workflows.',
+  }],
 ]);
+const APP_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+const RESERVED_APP_SLUGS = new Set(['custom', '__custom__', 'all', 'index', 'download', 'apks']);
 const MAX_APK_BYTES = 100 * 1024 * 1024;
 const ALLOWED_EVENTS = new Set([
   'page_view',
@@ -21,9 +31,32 @@ const ALLOWED_EVENTS = new Set([
   'enquiry_whatsapp',
   'enquiry_email',
   'product_click',
+  'product_share',
 ]);
 const ALLOWED_DEVICES = new Set(['Desktop', 'Mobile', 'Tablet']);
 const ALLOWED_ROLES = new Set(['admin', 'editor', 'viewer']);
+const WORKSPACE_ROLE_KEYS = new Set(['admin', 'ceo', 'coo', 'cfo', 'ciso', 'cpo', 'cmo', 'chro', 'general']);
+const WORKSPACE_ROLES_CATALOG = {
+  admin: { label: 'System Administrator', short: 'Admin', summary: 'Full platform governance, user access, APK releases, backups, and cross-department oversight.' },
+  ceo: { label: 'Chief Executive Officer & Chief Technology Officer (CEO & CTO)', short: 'CEO & CTO', summary: 'Enterprise leadership, engineering architecture, R&D roadmaps, and company-wide scorecards.' },
+  coo: { label: 'Chief Operating Officer (COO)', short: 'COO', summary: 'Daily SOP execution, operational KPIs, vendor coordination, and delivery SLAs.' },
+  cfo: { label: 'Chief Financial Officer (CFO)', short: 'CFO', summary: 'Cash flow ledger, revenue & expense tracking, budget allocations, and NGN invoice tools.' },
+  ciso: { label: 'Chief Communications Officer & CISO', short: 'Comms & CISO', summary: 'Cybersecurity audits, NDPR compliance register, incident response, and stakeholder communications.' },
+  cpo: { label: 'Chief Project Officer (CPO)', short: 'CPO', summary: 'Project delivery board, milestone completion, timelines, and client implementation tracking.' },
+  cmo: { label: 'Chief Marketing Officer (CMO)', short: 'CMO', summary: 'Sales lead pipeline, commercial partnerships, deal values, and conversion campaigns.' },
+  chro: { label: 'Chief Human Resources Officer (CHRO)', short: 'CHRO', summary: 'Staff directory, onboarding status, leave management, and recruitment pipeline.' },
+  general: { label: 'General Team Member', short: 'Team', summary: 'Analytics overview, executive share links, team notices, and APK release directory.' },
+};
+const WORKSPACE_SECTION_TO_KEY = {
+  executive: 'ceo',
+  operations: 'coo',
+  finance: 'cfo',
+  budgets: 'cfo',
+  security: 'ciso',
+  projects: 'cpo',
+  marketing: 'cmo',
+  hr: 'chro',
+};
 const USERNAME_RE = /^[a-zA-Z0-9._-]{2,40}$/;
 const VERSION_RE = /^[a-zA-Z0-9._+-]{1,32}$/;
 const SESSION_SECRET = process.env.ANALYTICS_SESSION_SECRET && process.env.ANALYTICS_SESSION_SECRET.trim()
@@ -48,8 +81,25 @@ function resolveDataFile(name) {
   return target;
 }
 
+function slugifyAppId(raw) {
+  let slug = String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length > 40) {
+    slug = slug.slice(0, 40).replace(/-+$/g, '');
+  }
+  return slug;
+}
+
+function isValidAppSlug(appId) {
+  return APP_SLUG_RE.test(appId) && !RESERVED_APP_SLUGS.has(appId);
+}
+
 function resolveApkFile(appId) {
-  if (!ALLOWED_APPS.has(appId)) {
+  if (!isValidAppSlug(appId)) {
     return null;
   }
   const target = path.resolve(UPLOADS_DIR, `${appId}.apk`);
@@ -92,25 +142,59 @@ function readApksMetadata() {
   const data = readJsonFile('apks.json', {});
   const rawApps = data && typeof data.apps === 'object' && data.apps ? data.apps : {};
   const result = {};
-  for (const [appId, appName] of ALLOWED_APPS.entries()) {
+
+  for (const [appId, meta] of BUILTIN_APPS.entries()) {
     const entry = rawApps[appId];
     const apkPath = resolveApkFile(appId);
     if (entry && typeof entry === 'object' && apkPath && validApkFileOnDisk(apkPath)) {
       const stat = fs.statSync(apkPath);
       result[appId] = {
         id: appId,
-        name: appName,
+        name: meta.name,
+        category: meta.category,
+        description: meta.description,
         version: cleanText(entry.version || '1.0.0', 32) || '1.0.0',
         notes: cleanMultiline(entry.notes || '', 300),
         sizeBytes: stat.size,
         originalName: cleanText(entry.originalName || `${appId}.apk`, 100),
         uploadedBy: cleanText(entry.uploadedBy || 'Admin', 80),
         updatedAt: String(entry.updatedAt || new Date().toISOString()),
+        isCustom: false,
       };
     } else {
       result[appId] = null;
     }
   }
+
+  for (const [rawId, entry] of Object.entries(rawApps)) {
+    const appId = String(rawId || '').toLowerCase().trim();
+    if (BUILTIN_APPS.has(appId) || !isValidAppSlug(appId) || !entry || typeof entry !== 'object') {
+      continue;
+    }
+    const apkPath = resolveApkFile(appId);
+    if (!apkPath || !validApkFileOnDisk(apkPath)) {
+      continue;
+    }
+    const stat = fs.statSync(apkPath);
+    const name = cleanText(entry.name || '', 60) || appId.toUpperCase();
+    const category = cleanText(entry.category || '', 48) || 'MOBILE APPLICATION · ANDROID';
+    const description = cleanMultiline(entry.description || '', 240)
+      || 'Android application published by Silabs And Co Technologies Ltd. Install directly from the verified APK release.';
+    result[appId] = {
+      id: appId,
+      name,
+      category,
+      description,
+      version: cleanText(entry.version || '1.0.0', 32) || '1.0.0',
+      notes: cleanMultiline(entry.notes || '', 300),
+      sizeBytes: stat.size,
+      originalName: cleanText(entry.originalName || `${appId}.apk`, 100),
+      uploadedBy: cleanText(entry.uploadedBy || 'Admin', 80),
+      updatedAt: String(entry.updatedAt || new Date().toISOString()),
+      isCustom: true,
+    };
+  }
+
   return result;
 }
 
@@ -118,28 +202,42 @@ function saveApksMetadata(apps) {
   writeJsonFile('apks.json', { apps });
 }
 
+function formatPublicApk(item) {
+  const safeVer = String(item.version || '').replace(/[^A-Za-z0-9._-]/g, '');
+  return {
+    id: item.id,
+    name: item.name,
+    category: item.category || 'MOBILE APPLICATION · ANDROID',
+    description: item.description || '',
+    version: item.version,
+    notes: item.notes,
+    sizeBytes: item.sizeBytes,
+    updatedAt: item.updatedAt,
+    isCustom: Boolean(item.isCustom),
+    downloadUrl: `/portal/download.php?app=${item.id}`,
+    directDownloadUrl: `https://silabs.com.ng/portal/download.php?app=${item.id}`,
+    shareUrl: `https://silabs.com.ng/#product-${item.id}`,
+    downloadFilename: `silabs-${item.id}${safeVer ? `-v${safeVer}` : ''}.apk`,
+  };
+}
+
 function buildPublicApksPayload() {
   const stored = readApksMetadata();
   const publicApps = {};
-  for (const [appId, appName] of ALLOWED_APPS.entries()) {
-    const item = stored[appId];
+  const customApps = [];
+
+  for (const [appId, item] of Object.entries(stored)) {
     if (item) {
-      const safeVer = String(item.version || '').replace(/[^A-Za-z0-9._-]/g, '');
-      publicApps[appId] = {
-        id: appId,
-        name: appName,
-        version: item.version,
-        notes: item.notes,
-        sizeBytes: item.sizeBytes,
-        updatedAt: item.updatedAt,
-        downloadUrl: `/portal/download.php?app=${appId}`,
-        downloadFilename: `silabs-${appId}${safeVer ? `-v${safeVer}` : ''}.apk`,
-      };
+      const formatted = formatPublicApk(item);
+      publicApps[appId] = formatted;
+      if (formatted.isCustom) {
+        customApps.push(formatted);
+      }
     } else {
       publicApps[appId] = null;
     }
   }
-  return { apps: publicApps };
+  return { apps: publicApps, customApps };
 }
 
 function cleanText(value, maxLen = 120) {
@@ -164,10 +262,13 @@ function defaultAnalytics() {
       enquiry_whatsapp: 0,
       enquiry_email: 0,
       product_click: 0,
+      product_share: 0,
     },
     daily: {},
     directors: {},
     products: {},
+    productClicks: {},
+    productShares: {},
     services: {},
     referrers: {},
     devices: {},
@@ -237,12 +338,25 @@ function saveUsers(users) {
   writeJsonFile('users.json', { users });
 }
 
+function normalizeWorkspaceRole(wsRole, accessRole) {
+  const clean = String(wsRole || '').toLowerCase().trim();
+  if (WORKSPACE_ROLE_KEYS.has(clean)) {
+    if (clean === 'admin' && accessRole !== 'admin') {
+      return 'general';
+    }
+    return clean;
+  }
+  return accessRole === 'admin' ? 'admin' : 'general';
+}
+
 function sanitizePublicUser(u) {
+  const role = ALLOWED_ROLES.has(u.role) ? u.role : 'viewer';
   return {
     id: u.id,
     username: u.username,
     displayName: u.displayName || u.username,
-    role: ALLOWED_ROLES.has(u.role) ? u.role : 'viewer',
+    role,
+    workspaceRole: normalizeWorkspaceRole(u.workspaceRole, role),
     active: Boolean(u.active),
     createdAt: u.createdAt || '',
   };
@@ -304,6 +418,7 @@ async function authenticateUser(username, password) {
         username: expectedUser,
         displayName: 'Workspace Administrator',
         role: 'admin',
+        workspaceRole: 'admin',
         active: true,
         envManaged: true,
       };
@@ -367,6 +482,7 @@ function verifyBearerUser(req) {
         username: getEnvUsername(),
         displayName: 'Workspace Administrator',
         role: 'admin',
+        workspaceRole: 'admin',
         active: true,
         envManaged: true,
       };
@@ -448,8 +564,17 @@ function recordAnalyticsEvent(payload) {
       data.directors = data.directors || {};
       data.directors[label] = Number(data.directors[label] || 0) + 1;
     }
-  } else if (type === 'product_click') {
-    data.daily[today].product_click += 1;
+  } else if (type === 'product_click' || type === 'product_share') {
+    if (type === 'product_click') {
+      data.daily[today].product_click += 1;
+      if (label) {
+        data.productClicks = data.productClicks || {};
+        data.productClicks[label] = Number(data.productClicks[label] || 0) + 1;
+      }
+    } else if (label) {
+      data.productShares = data.productShares || {};
+      data.productShares[label] = Number(data.productShares[label] || 0) + 1;
+    }
     if (label) {
       data.products = data.products || {};
       data.products[label] = Number(data.products[label] || 0) + 1;
@@ -611,6 +736,7 @@ app.post('/api/portal/setup', async (req, res) => {
     username,
     displayName: displayName || username,
     role: 'admin',
+    workspaceRole: 'admin',
     active: true,
     passwordHash,
     createdAt: new Date().toISOString(),
@@ -744,6 +870,7 @@ app.post('/api/portal/users', async (req, res) => {
   const displayName = cleanText(req.body?.displayName, 80);
   const username = cleanText(req.body?.username, 40);
   const role = typeof req.body?.role === 'string' ? req.body.role : 'viewer';
+  const workspaceRole = normalizeWorkspaceRole(req.body?.workspaceRole, role);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   if (!USERNAME_RE.test(username)) {
@@ -772,12 +899,14 @@ app.post('/api/portal/users', async (req, res) => {
     username,
     displayName,
     role,
+    workspaceRole,
     active: true,
     passwordHash,
     createdAt: new Date().toISOString(),
   };
   users.push(newUser);
   saveUsers(users);
+  logAudit(currentUser, 'USER_CREATE', `${username} (${role}/${workspaceRole})`);
   return res.status(201).json({ user: sanitizePublicUser(newUser) });
 });
 
@@ -799,6 +928,9 @@ app.patch('/api/portal/users/:id', async (req, res) => {
 
   const target = users[idx];
   const nextRole = typeof req.body?.role === 'string' ? req.body.role : target.role;
+  const nextWorkspaceRole = typeof req.body?.workspaceRole === 'string'
+    ? normalizeWorkspaceRole(req.body.workspaceRole, nextRole)
+    : normalizeWorkspaceRole(target.workspaceRole, nextRole);
   const nextActive = typeof req.body?.active === 'boolean' ? req.body.active : Boolean(target.active);
   const nextPassword = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -823,9 +955,11 @@ app.patch('/api/portal/users/:id', async (req, res) => {
   }
 
   target.role = nextRole;
+  target.workspaceRole = nextWorkspaceRole;
   target.active = nextActive;
   users[idx] = target;
   saveUsers(users);
+  logAudit(currentUser, 'USER_UPDATE', `${target.username} (${nextRole}/${nextWorkspaceRole})`);
   return res.json({ user: sanitizePublicUser(target) });
 });
 
@@ -864,7 +998,7 @@ app.get(['/portal/apks.php', '/api/portal/apks'], (_req, res) => {
 });
 
 app.get('/portal/download.php', (req, res) => {
-  const appId = cleanText(String(req.query?.app || '').toLowerCase(), 24);
+  const appId = cleanText(String(req.query?.app || '').toLowerCase(), 40);
   const apkPath = resolveApkFile(appId);
   const stored = readApksMetadata();
   const entry = stored[appId];
@@ -881,6 +1015,16 @@ app.get('/portal/download.php', (req, res) => {
   return res.sendFile(apkPath);
 });
 
+function decodeHeaderText(raw, multiline = false, maxLen = 120) {
+  let decoded = String(raw || '');
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    decoded = String(raw || '');
+  }
+  return multiline ? cleanMultiline(decoded, maxLen) : cleanText(decoded, maxLen);
+}
+
 app.post(
   '/api/portal/apks/upload',
   express.raw({
@@ -896,25 +1040,44 @@ app.post(
       return res.status(403).json({ error: 'Administrator permission required.' });
     }
 
-    const appId = cleanText(String(req.get('x-app-id') || '').toLowerCase(), 24);
+    const rawAppId = cleanText(String(req.get('x-app-id') || '').toLowerCase(), 40);
+    const rawCustomSlug = cleanText(String(req.get('x-app-slug') || '').toLowerCase(), 40);
+    const customName = decodeHeaderText(req.get('x-app-name') || '', false, 60);
+    const customCategory = decodeHeaderText(req.get('x-app-category') || '', false, 48);
+    const customDescription = decodeHeaderText(req.get('x-app-description') || '', true, 240);
     const rawVersion = cleanText(req.get('x-app-version') || '1.0.0', 32);
     const version = VERSION_RE.test(rawVersion) ? rawVersion : '1.0.0';
-    let notes = '';
-    try {
-      notes = cleanMultiline(decodeURIComponent(req.get('x-app-notes') || ''), 300);
-    } catch {
-      notes = cleanMultiline(req.get('x-app-notes') || '', 300);
-    }
-    let origName = '';
-    try {
-      origName = cleanText(decodeURIComponent(req.get('x-original-filename') || ''), 100);
-    } catch {
-      origName = cleanText(req.get('x-original-filename') || '', 100);
+    const notes = decodeHeaderText(req.get('x-app-notes') || '', true, 300);
+    const origName = decodeHeaderText(req.get('x-original-filename') || '', false, 100);
+
+    const apks = readApksMetadata();
+    let appId = rawAppId;
+    let isCustom = false;
+
+    if (BUILTIN_APPS.has(appId)) {
+      isCustom = false;
+    } else if (appId === '__custom__' || appId === 'custom' || appId === '') {
+      isCustom = true;
+      if (customName.length < 2) {
+        return res.status(400).json({ error: 'Provide an application name (at least 2 characters) for the custom APK.' });
+      }
+      appId = slugifyAppId(rawCustomSlug || customName);
+      if (BUILTIN_APPS.has(appId)) {
+        return res.status(400).json({ error: 'That URL slug is reserved for a built-in Silabs app. Choose a different custom slug.' });
+      }
+      if (!isValidAppSlug(appId)) {
+        return res.status(400).json({ error: 'Custom app slug must be 2–40 lowercase letters, numbers, or hyphens.' });
+      }
+    } else if (isValidAppSlug(appId)) {
+      isCustom = true;
+      const existing = apks[appId];
+      if ((!existing || typeof existing !== 'object') && customName.length < 2) {
+        return res.status(400).json({ error: 'Provide an application name (at least 2 characters) for the custom APK.' });
+      }
+    } else {
+      return res.status(400).json({ error: 'Invalid application identifier or slug.' });
     }
 
-    if (!ALLOWED_APPS.has(appId)) {
-      return res.status(400).json({ error: 'Select either OvaAI or Minimids.' });
-    }
     if (!origName.toLowerCase().endsWith('.apk')) {
       return res.status(400).json({ error: 'Only .apk Android installer packages are permitted.' });
     }
@@ -924,21 +1087,50 @@ app.post(
 
     ensureUploadsDir();
     const destPath = resolveApkFile(appId);
+    if (!destPath) {
+      return res.status(400).json({ error: 'Invalid APK storage path.' });
+    }
     const tmpPath = `${destPath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
     fs.writeFileSync(tmpPath, req.body, { mode: 0o640 });
     fs.renameSync(tmpPath, destPath);
 
-    const apks = readApksMetadata();
-    apks[appId] = {
-      id: appId,
-      name: ALLOWED_APPS.get(appId),
-      version,
-      notes,
-      sizeBytes: req.body.length,
-      originalName: origName,
-      uploadedBy: currentUser.displayName || currentUser.username,
-      updatedAt: new Date().toISOString(),
-    };
+    if (isCustom) {
+      const existing = apks[appId] && typeof apks[appId] === 'object' ? apks[appId] : {};
+      const resolvedName = customName || existing.name || appId.toUpperCase();
+      const resolvedCategory = customCategory || existing.category || 'MOBILE APPLICATION · ANDROID';
+      const resolvedDesc = customDescription
+        || existing.description
+        || 'Android application published by Silabs And Co Technologies Ltd. Install directly from the verified APK release.';
+      apks[appId] = {
+        id: appId,
+        name: resolvedName,
+        category: resolvedCategory,
+        description: resolvedDesc,
+        version,
+        notes,
+        sizeBytes: req.body.length,
+        originalName: origName,
+        uploadedBy: currentUser.displayName || currentUser.username,
+        updatedAt: new Date().toISOString(),
+        isCustom: true,
+      };
+    } else {
+      const builtin = BUILTIN_APPS.get(appId);
+      apks[appId] = {
+        id: appId,
+        name: builtin.name,
+        category: builtin.category,
+        description: builtin.description,
+        version,
+        notes,
+        sizeBytes: req.body.length,
+        originalName: origName,
+        uploadedBy: currentUser.displayName || currentUser.username,
+        updatedAt: new Date().toISOString(),
+        isCustom: false,
+      };
+    }
+
     saveApksMetadata(apks);
 
     return res.status(201).json({
@@ -957,7 +1149,7 @@ app.delete('/api/portal/apks/:app', (req, res) => {
     return res.status(403).json({ error: 'Administrator permission required.' });
   }
 
-  const appId = cleanText(String(req.params.app || '').toLowerCase(), 24);
+  const appId = cleanText(String(req.params.app || '').toLowerCase(), 40);
   const apkPath = resolveApkFile(appId);
   if (!apkPath) {
     return res.status(404).json({ error: 'Unknown application.' });
@@ -966,8 +1158,1075 @@ app.delete('/api/portal/apks/:app', (req, res) => {
     fs.unlinkSync(apkPath);
   }
   const apks = readApksMetadata();
-  apks[appId] = null;
+  if (BUILTIN_APPS.has(appId)) {
+    apks[appId] = null;
+  } else {
+    delete apks[appId];
+  }
   saveApksMetadata(apks);
+  logAudit(currentUser, 'APK_REMOVE', appId);
+  return res.json({ ok: true });
+});
+
+function workspaceDefaults() {
+  const today = new Date().toISOString().slice(0, 10);
+  const addDays = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const m1 = addDays(-28);
+  const m2 = addDays(-58);
+  const m3 = addDays(-88);
+  return {
+    finance: [
+      {
+        id: 'fin_seed_1',
+        type: 'income',
+        title: 'Enterprise Web & Cloud Retainer',
+        category: 'Client Revenue',
+        amount: 850000,
+        status: 'Paid',
+        reference: 'INV-SL-2026-01',
+        date: today,
+        notes: 'Quarterly engineering & managed infrastructure retainer.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_2',
+        type: 'expense',
+        title: 'Cloud Servers, Domain & Hosting Infrastructure',
+        category: 'Infrastructure',
+        amount: 145000,
+        status: 'Paid',
+        reference: 'EXP-HC-004',
+        date: today,
+        notes: 'Production hosting, SSL, and automated backup storage.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_3',
+        type: 'expense',
+        title: 'Academy & Community Training Logistics',
+        category: 'Operations',
+        amount: 95000,
+        status: 'Pending',
+        reference: 'REQ-OPS-012',
+        date: today,
+        notes: 'Workshop materials and student lab setup.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_4',
+        type: 'income',
+        title: 'iRoya Hospitality Suite License Deposit',
+        category: 'Product Sales',
+        amount: 620000,
+        status: 'Paid',
+        reference: 'INV-SL-2026-02',
+        date: m1,
+        notes: 'Initial multi-branch deployment milestone.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_5',
+        type: 'expense',
+        title: 'Engineering & Contractor Payroll',
+        category: 'Payroll',
+        amount: 420000,
+        status: 'Paid',
+        reference: 'PAY-SL-011',
+        date: m1,
+        notes: 'Monthly product & operations team compensation.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_6',
+        type: 'income',
+        title: 'Institutional Workflow Advisory',
+        category: 'Client Revenue',
+        amount: 540000,
+        status: 'Paid',
+        reference: 'INV-SL-2026-03',
+        date: m2,
+        notes: 'Systems discovery and security architecture audit.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_7',
+        type: 'expense',
+        title: 'Digital Launch & Partner Outreach Campaign',
+        category: 'Marketing',
+        amount: 115000,
+        status: 'Approved',
+        reference: 'MKT-2026-07',
+        date: m2,
+        notes: 'OvaAI & iRoya regional partner onboarding.',
+        createdBy: 'System',
+      },
+      {
+        id: 'fin_seed_8',
+        type: 'expense',
+        title: 'Annual Corporate Compliance & Filing Reserve',
+        category: 'Tax & Compliance',
+        amount: 130000,
+        status: 'Paid',
+        reference: 'TAX-2026-01',
+        date: m3,
+        notes: 'Regulatory filings and statutory audit prep.',
+        createdBy: 'System',
+      },
+    ],
+    budgets: [
+      {
+        id: 'bdg_seed_1',
+        category: 'Infrastructure',
+        period: 'Monthly',
+        allocated: 250000,
+        notes: 'Cloud servers, domain renewals, SSL, and automated backups.',
+        updatedAt: today,
+      },
+      {
+        id: 'bdg_seed_2',
+        category: 'Operations',
+        period: 'Monthly',
+        allocated: 180000,
+        notes: 'Office logistics, academy workshops, and client onboarding.',
+        updatedAt: today,
+      },
+      {
+        id: 'bdg_seed_3',
+        category: 'Payroll',
+        period: 'Monthly',
+        allocated: 650000,
+        notes: 'Engineering, operations, and contractor disbursements.',
+        updatedAt: today,
+      },
+      {
+        id: 'bdg_seed_4',
+        category: 'Marketing',
+        period: 'Monthly',
+        allocated: 150000,
+        notes: 'Digital campaigns, product launches, and partner outreach.',
+        updatedAt: today,
+      },
+      {
+        id: 'bdg_seed_5',
+        category: 'Tax & Compliance',
+        period: 'Quarterly',
+        allocated: 200000,
+        notes: 'Corporate filings, VAT remittances, and audit reserves.',
+        updatedAt: today,
+      },
+    ],
+    projects: [
+      {
+        id: 'prj_seed_1',
+        name: 'OvaAI Mobile Release Pipeline',
+        client: 'Silabs Internal Product',
+        owner: 'Miss. Abel Priscilla',
+        deadline: addDays(14),
+        progress: 82,
+        status: 'Active',
+        milestone: 'Android APK distribution & share links live',
+      },
+      {
+        id: 'prj_seed_2',
+        name: 'iRoya Hospitality Suite Onboarding',
+        client: 'Hospitality Partner Group',
+        owner: 'Miss. Abel Priscilla',
+        deadline: addDays(28),
+        progress: 55,
+        status: 'Active',
+        milestone: 'Front-desk room inventory & reservation module QA',
+      },
+      {
+        id: 'prj_seed_3',
+        name: 'Minimids Android Companion Build',
+        client: 'Silabs Internal Product',
+        owner: 'Mr. Sarverun Simeon Tertese',
+        deadline: addDays(21),
+        progress: 68,
+        status: 'Review',
+        milestone: 'Release candidate packaging & smoke verification',
+      },
+    ],
+    hr: [
+      { id: 'hr_seed_1', name: 'Mr. Sarverun Simeon Tertese', roleTitle: 'Chief Executive Officer & CTO', department: 'Executive & Engineering', employmentType: 'Full-time', status: 'Active', notes: 'Leading product architecture & corporate strategy.' },
+      { id: 'hr_seed_2', name: 'Mr. Ishaq Muhammad Idris', roleTitle: 'Chief Operating Officer (COO)', department: 'Enterprise Operations', employmentType: 'Full-time', status: 'Active', notes: 'Overseeing SOP compliance & delivery operations.' },
+      { id: 'hr_seed_3', name: 'Miss. Simon Nancy Mshellia', roleTitle: 'Chief Financial Officer (CFO)', department: 'Finance & Budgeting', employmentType: 'Full-time', status: 'Active', notes: 'Managing cash flow, budgets, and audit readiness.' },
+      { id: 'hr_seed_4', name: 'Mr. Abubakar M. Sadiq', roleTitle: 'Chief Communications Officer & CISO', department: 'Communications & InfoSec', employmentType: 'Full-time', status: 'Active', notes: 'Security governance & corporate communications.' },
+      { id: 'hr_seed_5', name: 'Miss. Abel Priscilla', roleTitle: 'Chief Project Officer (CPO)', department: 'Project Management', employmentType: 'Full-time', status: 'Active', notes: 'Coordinating milestones & cross-team delivery.' },
+      { id: 'hr_seed_6', name: 'Mr. Ahmad Abdullahi', roleTitle: 'Chief Marketing Officer (CMO)', department: 'Marketing & Sales', employmentType: 'Full-time', status: 'Active', notes: 'Driving partnerships & client acquisition.' },
+      { id: 'hr_seed_7', name: 'Mr. Ishaya Hakuri', roleTitle: 'Chief Human Resources Officer (CHRO)', department: 'Human Resources', employmentType: 'Full-time', status: 'Active', notes: 'Talent onboarding, training & workplace culture.' },
+    ],
+    operations: [
+      { id: 'ops_seed_1', title: 'Weekly Production Backup & Uptime Verification', area: 'Infrastructure SOP', owner: 'Mr. Ishaq Muhammad Idris', priority: 'High', status: 'In Progress', notes: 'Verify HosterCity snapshots and SSL renewals for silabs.com.ng.' },
+      { id: 'ops_seed_2', title: 'Client SLA Response Benchmark (< 4 hrs)', area: 'Service Delivery', owner: 'Mr. Ishaq Muhammad Idris', priority: 'Medium', status: 'Done', notes: 'WhatsApp and email enquiry routing reviewed.' },
+    ],
+    security: [
+      { id: 'sec_seed_1', title: 'NDPR Data Minimization & Portal Access Review', kind: 'Security Audit', severity: 'Medium', status: 'Mitigated', owner: 'Mr. Abubakar M. Sadiq', notes: 'First-party analytics avoid PII; role-based portal controls enforced.' },
+      { id: 'sec_seed_2', title: 'APK Release Integrity & Signature Policy', kind: 'Compliance', severity: 'Low', status: 'Closed', owner: 'Mr. Abubakar M. Sadiq', notes: 'Admin-only APK upload validation and ZIP archive signature verification active.' },
+    ],
+    marketing: [
+      { id: 'mkt_seed_1', prospect: 'Benue Institutional Digital Portal', channel: 'Direct Referral', dealValue: 1400000, stage: 'Proposal', followUp: addDays(5), notes: 'Scope shared for custom workflow portal & staff training.' },
+      { id: 'mkt_seed_2', prospect: 'Hospitality Group Multi-Branch Booking', channel: 'WhatsApp', dealValue: 950000, stage: 'Negotiation', followUp: addDays(3), notes: 'iRoya demo completed; finalizing rollout schedule.' },
+    ],
+    executive: [
+      { id: 'exec_seed_1', title: 'Offline-First AI & Nigerian Language Computing R&D', stream: 'Architecture & R&D', targetQuarter: 'Q1 2027', status: 'Active', notes: 'Expanding TechDialect and Silabs AI workflows for low-bandwidth environments.' },
+      { id: 'exec_seed_2', title: 'Silabs Academy Cohort Curriculum Expansion', stream: 'Strategic Growth', targetQuarter: 'Q4 2026', status: 'Planning', notes: 'Practical web engineering and applied AI mentorship tracks.' },
+    ],
+    productShares: [
+      { id: 'prs_unixpress', slug: 'unixpress', name: 'UniXpress', category: 'Education Technology', targetUrl: 'https://unixpress.com.ng', sharePitch: 'Learning resources, student support and campus opportunities in one platform.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_campphoto', slug: 'campphoto-ai', name: 'CampPhoto AI', category: 'Offline Desktop Software', targetUrl: 'https://github.com/Simmyt3r/Camp-photo-ai', sharePitch: 'Offline-first desktop app for organising group photos and creating camp albums.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_iroya', slug: 'iroya', name: 'iRoya', category: 'Hospitality Technology', targetUrl: 'https://iroya.vercel.app', sharePitch: 'Hospitality technology for independent hotels: direct bookings, room inventory and front-desk operations.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_myplatoon', slug: 'myplatoon', name: 'MyPlatoon', category: 'NYSC Digital Services', targetUrl: 'https://platoon5.vercel.app', sharePitch: 'Resources for corps members, platoon connections, PPA info and opportunities.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_techdialect', slug: 'techdialect', name: 'TechDialect', category: 'Inclusive Learning', targetUrl: 'https://github.com/Simmyt3r/techdialect', sharePitch: 'Technology, STEM and adult education made accessible in Nigerian local languages.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_silabs_ai', slug: 'silabs-ai', name: 'Silabs AI', category: 'Applied Intelligence', targetUrl: 'https://github.com/Simmyt3r/silabs-ai', sharePitch: 'Locally adaptable AI tools, offline assistance and document-processing research.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_ovaai', slug: 'ovaai', name: 'OvaAI', category: 'Mobile Application · Android', targetUrl: 'https://silabs.com.ng/#product-ovaai', sharePitch: 'OvaAI — simple, offline photo finishing and AI metadata cleanup on Android.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+      { id: 'prs_minimids', slug: 'minimids', name: 'Minimids', category: 'Mobile Application · Android', targetUrl: 'https://silabs.com.ng/#product-minimids', sharePitch: 'Minimids — lightweight Android app crafted by Silabs for focused everyday workflows.', shareEnabled: true, isBuiltin: true, updatedBy: 'System', updatedAt: today },
+    ],
+    customers: [
+      { id: 'cus_seed_1', name: 'Royal Crest Suites & Resorts', contactName: 'Tunde Adeyemi', email: 'ops@royalcrestsuites.ng', phone: '+234 803 411 2290', product: 'iRoya', status: 'Active', ownerRole: 'cmo', accountValue: 950000, notes: 'Multi-branch room inventory & direct reservation deployment.', createdAt: m1, updatedAt: today },
+      { id: 'cus_seed_2', name: 'Benue Institutional Digital Office', contactName: 'Dr. Grace Orkuma', email: 'ict@benueportal.org.ng', phone: '+234 809 552 8814', product: 'Custom Software', status: 'Onboarding', ownerRole: 'cpo', accountValue: 1400000, notes: 'Workflow portal setup and staff training scheduled.', createdAt: m1, updatedAt: today },
+      { id: 'cus_seed_3', name: 'Makurdi Campus Digital Hub', contactName: 'Samuel Terfa', email: 'hello@campusdigital.ng', phone: '+234 812 770 4301', product: 'UniXpress', status: 'Active', ownerRole: 'coo', accountValue: 480000, notes: 'Student academic support & campus opportunity listing partner.', createdAt: m2, updatedAt: today },
+      { id: 'cus_seed_4', name: 'Lumina Portrait Studio', contactName: 'Amina Yusuf', email: 'studio@luminaportrait.ng', phone: '+234 816 204 9182', product: 'OvaAI', status: 'Lead', ownerRole: 'cmo', accountValue: 180000, notes: 'Evaluating batch photo finishing & clean export Android APK.', createdAt: today, updatedAt: today },
+    ],
+    requests: [
+      { id: 'req_seed_1', title: 'Prepare live iRoya hospitality staging link for Royal Crest demo', fromRole: 'cmo', fromUser: 'Mr. Ahmad Abdullahi', fromUserId: 'seed_cmo', toRole: 'cpo', category: 'Sales & Customer', priority: 'High', customerName: 'Royal Crest Suites & Resorts', dueDate: addDays(4), description: 'Customer requested a guided walkthrough of front-desk check-in and room rate controls.', status: 'In Review', resolutionNote: 'Staging environment seeded; verifying room rate table.', respondedBy: 'Miss. Abel Priscilla', createdAt: m1, updatedAt: today },
+      { id: 'req_seed_2', title: 'Approve Q2 cloud & Android APK build server renewal (₦145,000)', fromRole: 'cpo', fromUser: 'Miss. Abel Priscilla', fromUserId: 'seed_cpo', toRole: 'cfo', category: 'Budget & Invoice', priority: 'High', customerName: '', dueDate: addDays(3), description: 'Renewal keeps OvaAI, Minimids, and iRoya preview nodes online without downtime.', status: 'Open', resolutionNote: '', respondedBy: '', createdAt: today, updatedAt: today },
+      { id: 'req_seed_3', title: 'Provision portal editor account for incoming Frontend Engineer', fromRole: 'chro', fromUser: 'Mr. Ishaya Hakuri', fromUserId: 'seed_chro', toRole: 'admin', category: 'HR & Onboarding', priority: 'Normal', customerName: '', dueDate: addDays(5), description: 'New hire starts Monday and needs CPO workspace editor access plus Team Notices.', status: 'Open', resolutionNote: '', respondedBy: '', createdAt: today, updatedAt: today },
+      { id: 'req_seed_4', title: 'Complete NDPR compliance check on Benue Institutional portal forms', fromRole: 'coo', fromUser: 'Mr. Ishaq Muhammad Idris', fromUserId: 'seed_coo', toRole: 'ciso', category: 'Security & Access', priority: 'Normal', customerName: 'Benue Institutional Digital Office', dueDate: addDays(7), description: 'Confirm minimal personal data retention and HTTPS headers before client sign-off.', status: 'Completed', resolutionNote: 'Verified zero-PII telemetry and strict security headers.', respondedBy: 'Mr. Abubakar M. Sadiq', createdAt: m2, updatedAt: m1 },
+    ],
+  };
+}
+
+function readWorkspace() {
+  const defaults = workspaceDefaults();
+  const data = readJsonFile('workspace.json', null);
+  if (!data || typeof data !== 'object' || Object.keys(data).length === 0) {
+    writeJsonFile('workspace.json', defaults);
+    return defaults;
+  }
+  for (const [section, seed] of Object.entries(defaults)) {
+    if (!Array.isArray(data[section])) {
+      data[section] = seed;
+    }
+  }
+  return data;
+}
+
+function saveWorkspace(workspace) {
+  writeJsonFile('workspace.json', workspace);
+}
+
+function readAudit() {
+  const data = readJsonFile('audit.json', {});
+  return Array.isArray(data.entries) ? data.entries : [];
+}
+
+function logAudit(actor, action, target) {
+  const entries = readAudit();
+  entries.unshift({
+    id: `aud_${crypto.randomBytes(5).toString('hex')}`,
+    actor: cleanText(actor?.displayName || actor?.username || 'System', 80),
+    actorRole: cleanText(actor?.workspaceRole || actor?.role || 'admin', 30),
+    action: cleanText(action, 60),
+    target: cleanText(target, 140),
+    timestamp: new Date().toISOString(),
+  });
+  writeJsonFile('audit.json', { entries: entries.slice(0, 100) });
+}
+
+function allowedWorkspacesForUser(user) {
+  if (!user) {
+    return [];
+  }
+  const role = user.role || 'viewer';
+  const wsRole = normalizeWorkspaceRole(user.workspaceRole, role);
+  if (role === 'admin' || wsRole === 'admin') {
+    return ['admin', 'ceo', 'cfo', 'cpo', 'chro', 'coo', 'ciso', 'cmo'];
+  }
+  if (wsRole === 'ceo') {
+    return ['ceo', 'cfo', 'cpo', 'chro', 'coo', 'ciso', 'cmo'];
+  }
+  if (['coo', 'cfo', 'ciso', 'cpo', 'cmo', 'chro'].includes(wsRole)) {
+    return [wsRole];
+  }
+  return [];
+}
+
+function canEditWorkspace(user, wsKey) {
+  if (!user) {
+    return false;
+  }
+  const role = user.role || 'viewer';
+  if (role === 'viewer') {
+    return false;
+  }
+  if (role === 'admin') {
+    return ['admin', 'ceo', 'cfo', 'cpo', 'chro', 'coo', 'ciso', 'cmo'].includes(wsKey);
+  }
+  const wsRole = normalizeWorkspaceRole(user.workspaceRole, role);
+  if (wsKey === 'admin') {
+    return false;
+  }
+  if (wsRole === 'ceo') {
+    return ['ceo', 'cfo', 'cpo'].includes(wsKey);
+  }
+  return wsRole === wsKey;
+}
+
+function buildWorkspaceSummary(ws) {
+  let totalIncome = 0;
+  let totalExpense = 0;
+  let pendingFinance = 0;
+  for (const row of ws.finance || []) {
+    const amt = Number(row.amount || 0);
+    if (row.type === 'income') {
+      totalIncome += amt;
+    } else {
+      totalExpense += amt;
+    }
+    if (row.status === 'Pending') {
+      pendingFinance += 1;
+    }
+  }
+  const activeProjects = (ws.projects || []).filter((p) => p.status !== 'Completed').length;
+  const activeStaff = (ws.hr || []).filter((h) => h.status === 'Active').length;
+  const openSecurity = (ws.security || []).filter((s) => s.status === 'Open').length;
+  const pipelineValue = (ws.marketing || [])
+    .filter((m) => m.stage !== 'Lost')
+    .reduce((acc, m) => acc + Number(m.dealValue || 0), 0);
+  const openOps = (ws.operations || []).filter((o) => o.status !== 'Done').length;
+
+  const totalBudgetAllocated = (ws.budgets || []).reduce((acc, b) => acc + Number(b.allocated || 0), 0);
+
+  return {
+    totalIncome,
+    totalExpense,
+    netCashFlow: totalIncome - totalExpense,
+    pendingFinance,
+    totalBudgetAllocated,
+    activeProjects,
+    totalProjects: (ws.projects || []).length,
+    activeStaff,
+    totalStaff: (ws.hr || []).length,
+    openSecurity,
+    pipelineValue,
+    openOps,
+  };
+}
+
+app.get('/api/portal/workspace', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const allowed = allowedWorkspacesForUser(user);
+  const editable = allowed.filter((key) => canEditWorkspace(user, key));
+  const ws = readWorkspace();
+  const visibleData = {};
+  for (const [section, key] of Object.entries(WORKSPACE_SECTION_TO_KEY)) {
+    if (allowed.includes(key)) {
+      visibleData[section] = ws[section] || [];
+    }
+  }
+  return res.json({
+    allowedWorkspaces: allowed,
+    editableWorkspaces: editable,
+    roleCatalog: WORKSPACE_ROLES_CATALOG,
+    summary: buildWorkspaceSummary(ws),
+    data: visibleData,
+    audit: user.role === 'admin' ? readAudit().slice(0, 30) : [],
+  });
+});
+
+app.post('/api/portal/workspace/:section', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const section = cleanText(req.params.section, 24).toLowerCase();
+  const wsKey = WORKSPACE_SECTION_TO_KEY[section];
+  if (!wsKey) {
+    return res.status(404).json({ error: 'Unknown workspace tool section.' });
+  }
+  if (!canEditWorkspace(user, wsKey)) {
+    return res.status(403).json({ error: 'You do not have write permission for this role workspace.' });
+  }
+
+  const ws = readWorkspace();
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  let entry = null;
+
+  if (section === 'finance') {
+    const type = body.type === 'income' ? 'income' : 'expense';
+    const title = cleanText(body.title, 100);
+    const category = cleanText(body.category, 40) || 'Operations';
+    const amount = Math.max(0, Math.round(Number(body.amount || 0)));
+    const status = ['Pending', 'Approved', 'Paid'].includes(body.status) ? body.status : 'Pending';
+    const reference = cleanText(body.reference, 40) || `REF-${Date.now().toString().slice(-5)}`;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : new Date().toISOString().slice(0, 10);
+    const notes = cleanMultiline(body.notes, 240);
+    if (title.length < 2 || amount <= 0) {
+      return res.status(400).json({ error: 'Enter a valid description and positive amount (NGN).' });
+    }
+    entry = { id: `fin_${crypto.randomBytes(5).toString('hex')}`, type, title, category, amount, status, reference, date, notes, createdBy: user.displayName || user.username };
+  } else if (section === 'budgets') {
+    const category = cleanText(body.category, 40);
+    const period = ['Monthly', 'Quarterly', 'Annual'].includes(body.period) ? body.period : 'Monthly';
+    const allocated = Math.max(0, Math.round(Number(body.allocated || 0)));
+    const notes = cleanMultiline(body.notes, 240);
+    if (category.length < 2 || allocated <= 0) {
+      return res.status(400).json({ error: 'Select a category and enter a positive budget limit (NGN).' });
+    }
+    entry = {
+      id: `bdg_${crypto.randomBytes(5).toString('hex')}`,
+      category,
+      period,
+      allocated,
+      notes,
+      updatedAt: new Date().toISOString().slice(0, 10),
+    };
+  } else if (section === 'projects') {
+    const name = cleanText(body.name, 100);
+    const client = cleanText(body.client, 80) || 'Silabs Internal';
+    const owner = cleanText(body.owner, 80) || user.displayName || user.username;
+    const deadline = /^\d{4}-\d{2}-\d{2}$/.test(String(body.deadline || '')) ? body.deadline : new Date().toISOString().slice(0, 10);
+    const progress = Math.min(100, Math.max(0, Math.round(Number(body.progress || 0))));
+    const status = ['Planning', 'Active', 'Review', 'Completed'].includes(body.status) ? body.status : 'Planning';
+    const milestone = cleanMultiline(body.milestone, 240);
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Provide a project name.' });
+    }
+    entry = { id: `prj_${crypto.randomBytes(5).toString('hex')}`, name, client, owner, deadline, progress, status, milestone };
+  } else if (section === 'hr') {
+    const name = cleanText(body.name, 80);
+    const roleTitle = cleanText(body.roleTitle, 80);
+    const department = cleanText(body.department, 60) || 'Operations';
+    const employmentType = ['Full-time', 'Contract', 'Intern'].includes(body.employmentType) ? body.employmentType : 'Full-time';
+    const status = ['Active', 'Onboarding', 'On Leave', 'Remote'].includes(body.status) ? body.status : 'Active';
+    const notes = cleanMultiline(body.notes, 240);
+    if (name.length < 2 || roleTitle.length < 2) {
+      return res.status(400).json({ error: 'Provide staff full name and role title.' });
+    }
+    entry = { id: `hr_${crypto.randomBytes(5).toString('hex')}`, name, roleTitle, department, employmentType, status, notes };
+  } else if (section === 'operations') {
+    const title = cleanText(body.title, 100);
+    const area = cleanText(body.area, 60) || 'SOP Execution';
+    const owner = cleanText(body.owner, 80) || user.displayName || user.username;
+    const priority = ['High', 'Medium', 'Low'].includes(body.priority) ? body.priority : 'Medium';
+    const status = ['Open', 'In Progress', 'Blocked', 'Done'].includes(body.status) ? body.status : 'Open';
+    const notes = cleanMultiline(body.notes, 240);
+    if (title.length < 2) {
+      return res.status(400).json({ error: 'Provide an operational task or SOP title.' });
+    }
+    entry = { id: `ops_${crypto.randomBytes(5).toString('hex')}`, title, area, owner, priority, status, notes };
+  } else if (section === 'security') {
+    const title = cleanText(body.title, 100);
+    const kind = ['Security Audit', 'Incident', 'Compliance', 'Communications'].includes(body.kind) ? body.kind : 'Security Audit';
+    const severity = ['Low', 'Medium', 'High', 'Critical'].includes(body.severity) ? body.severity : 'Medium';
+    const status = ['Open', 'Mitigated', 'Closed'].includes(body.status) ? body.status : 'Open';
+    const owner = cleanText(body.owner, 80) || user.displayName || user.username;
+    const notes = cleanMultiline(body.notes, 240);
+    if (title.length < 2) {
+      return res.status(400).json({ error: 'Provide a security or communications item title.' });
+    }
+    entry = { id: `sec_${crypto.randomBytes(5).toString('hex')}`, title, kind, severity, status, owner, notes };
+  } else if (section === 'marketing') {
+    const prospect = cleanText(body.prospect, 100);
+    const channel = cleanText(body.channel, 40) || 'WhatsApp';
+    const dealValue = Math.max(0, Math.round(Number(body.dealValue || 0)));
+    const stage = ['Discovery', 'Proposal', 'Negotiation', 'Won', 'Lost'].includes(body.stage) ? body.stage : 'Discovery';
+    const followUp = /^\d{4}-\d{2}-\d{2}$/.test(String(body.followUp || '')) ? body.followUp : new Date().toISOString().slice(0, 10);
+    const notes = cleanMultiline(body.notes, 240);
+    if (prospect.length < 2) {
+      return res.status(400).json({ error: 'Provide a prospect or campaign name.' });
+    }
+    entry = { id: `mkt_${crypto.randomBytes(5).toString('hex')}`, prospect, channel, dealValue, stage, followUp, notes };
+  } else if (section === 'executive') {
+    const title = cleanText(body.title, 100);
+    const stream = cleanText(body.stream, 50) || 'Architecture & R&D';
+    const targetQuarter = cleanText(body.targetQuarter, 24) || 'Q1 2027';
+    const status = ['Planning', 'Active', 'Completed'].includes(body.status) ? body.status : 'Planning';
+    const notes = cleanMultiline(body.notes, 240);
+    if (title.length < 2) {
+      return res.status(400).json({ error: 'Provide an executive or R&D initiative title.' });
+    }
+    entry = { id: `exec_${crypto.randomBytes(5).toString('hex')}`, title, stream, targetQuarter, status, notes };
+  }
+
+  ws[section] = [entry, ...(ws[section] || [])].slice(0, 120);
+  saveWorkspace(ws);
+  logAudit(user, `${section.toUpperCase()}_ADD`, entry.title || entry.name || entry.category || entry.prospect || entry.id);
+  return res.status(201).json({ entry });
+});
+
+app.patch('/api/portal/workspace/:section/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const section = cleanText(req.params.section, 24).toLowerCase();
+  const targetId = cleanText(req.params.id, 40);
+  const wsKey = WORKSPACE_SECTION_TO_KEY[section];
+  if (!wsKey) {
+    return res.status(404).json({ error: 'Unknown workspace tool section.' });
+  }
+  if (!canEditWorkspace(user, wsKey)) {
+    return res.status(403).json({ error: 'You do not have write permission for this role workspace.' });
+  }
+
+  const ws = readWorkspace();
+  const list = Array.isArray(ws[section]) ? ws[section] : [];
+  const idx = list.findIndex((item) => item.id === targetId);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Record not found.' });
+  }
+
+  const item = { ...list[idx] };
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof body.status === 'string') {
+    item.status = cleanText(body.status, 30);
+  }
+  if (typeof body.stage === 'string') {
+    item.stage = cleanText(body.stage, 30);
+  }
+  if (body.progress !== undefined) {
+    item.progress = Math.min(100, Math.max(0, Math.round(Number(body.progress || 0))));
+  }
+  if (section === 'budgets') {
+    if (body.allocated !== undefined) {
+      const nextAlloc = Math.max(0, Math.round(Number(body.allocated || 0)));
+      if (nextAlloc <= 0) {
+        return res.status(400).json({ error: 'Budget limit must be greater than zero.' });
+      }
+      item.allocated = nextAlloc;
+    }
+    if (typeof body.period === 'string' && ['Monthly', 'Quarterly', 'Annual'].includes(body.period)) {
+      item.period = body.period;
+    }
+    if (typeof body.notes === 'string') {
+      item.notes = cleanMultiline(body.notes, 240);
+    }
+    item.updatedAt = new Date().toISOString().slice(0, 10);
+  }
+  list[idx] = item;
+  ws[section] = list;
+  saveWorkspace(ws);
+  logAudit(user, `${section.toUpperCase()}_UPDATE`, item.title || item.name || item.category || item.prospect || targetId);
+  return res.json({ entry: item });
+});
+
+app.delete('/api/portal/workspace/:section/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const section = cleanText(req.params.section, 24).toLowerCase();
+  const targetId = cleanText(req.params.id, 40);
+  const wsKey = WORKSPACE_SECTION_TO_KEY[section];
+  if (!wsKey) {
+    return res.status(404).json({ error: 'Unknown workspace tool section.' });
+  }
+  if (!canEditWorkspace(user, wsKey)) {
+    return res.status(403).json({ error: 'You do not have write permission for this role workspace.' });
+  }
+
+  const ws = readWorkspace();
+  const prev = Array.isArray(ws[section]) ? ws[section] : [];
+  ws[section] = prev.filter((item) => item.id !== targetId);
+  saveWorkspace(ws);
+  logAudit(user, `${section.toUpperCase()}_DELETE`, targetId);
+  return res.json({ ok: true });
+});
+
+app.get('/api/portal/admin/backup', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin') {
+    return res.status(403).json({ error: 'Administrator permission required.' });
+  }
+  logAudit(user, 'ADMIN_BACKUP_EXPORT', 'Workspace snapshot downloaded');
+  const snapshot = {
+    exportedAt: new Date().toISOString(),
+    domain: 'https://silabs.com.ng',
+    users: readUsers().map(sanitizePublicUser),
+    notices: readNotices(),
+    apks: buildPublicApksPayload(),
+    workspace: readWorkspace(),
+    analytics: readJsonFile('analytics.json', defaultAnalytics()),
+    audit: readAudit(),
+  };
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Disposition', `attachment; filename="silabs-workspace-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+  return res.json(snapshot);
+});
+
+function isSafeProductUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) { return false; }
+  if (raw.startsWith('/#') || raw.startsWith('/portal/download.php?app=')) {
+    return true;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function buildProductSharesResponse(includeStats = true) {
+  const ws = readWorkspace();
+  const baseList = Array.isArray(ws.productShares) ? ws.productShares : workspaceDefaults().productShares;
+  const apks = buildPublicApksPayload();
+  const analytics = includeStats ? readJsonFile('analytics.json', defaultAnalytics()) : null;
+
+  const list = baseList.map((item) => ({
+    ...item,
+    shareEnabled: item.shareEnabled !== false,
+    shareUrl: `https://silabs.com.ng/#product-${item.slug}`,
+  }));
+
+  const seenSlugs = new Set(list.map((p) => String(p.slug || '').toLowerCase()));
+  for (const customApk of apks.customApps || []) {
+    const slug = String(customApk.id || '').toLowerCase();
+    if (!slug || seenSlugs.has(slug)) {
+      continue;
+    }
+    seenSlugs.add(slug);
+    list.push({
+      id: `prs_${slug}`,
+      slug,
+      name: customApk.name || slug,
+      category: customApk.category || 'Mobile Application · Android',
+      targetUrl: customApk.directDownloadUrl || `https://silabs.com.ng/#product-${slug}`,
+      sharePitch: customApk.description || 'Android application published by Silabs And Co Technologies Ltd.',
+      shareEnabled: true,
+      isBuiltin: false,
+      fromApk: true,
+      shareUrl: customApk.shareUrl || `https://silabs.com.ng/#product-${slug}`,
+      updatedBy: 'APK Release',
+      updatedAt: String(customApk.updatedAt || '').slice(0, 10),
+    });
+  }
+
+  if (!includeStats) {
+    return list;
+  }
+
+  const sharesMap = (analytics && analytics.productShares) || {};
+  const clicksMap = (analytics && analytics.productClicks) || {};
+  const combinedMap = (analytics && analytics.products) || {};
+
+  return list.map((item) => {
+    const label = item.name;
+    const shareCount = Number(sharesMap[label] || 0);
+    const clickCount = Number(clicksMap[label] || 0);
+    const legacyTotal = Number(combinedMap[label] || 0);
+    const trackedTotal = Math.max(legacyTotal, shareCount + clickCount);
+    return {
+      ...item,
+      shareCount,
+      clickCount,
+      trackedTotal,
+    };
+  });
+}
+
+app.get(['/portal/product-shares.php', '/api/portal/product-shares/public'], (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const items = buildProductSharesResponse(false).map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    category: p.category,
+    shareEnabled: p.shareEnabled !== false,
+    sharePitch: p.sharePitch || '',
+    shareUrl: p.shareUrl,
+    targetUrl: p.targetUrl,
+    isBuiltin: Boolean(p.isBuiltin),
+  }));
+  return res.json({ products: items });
+});
+
+app.get('/api/portal/product-shares', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  return res.json({ products: buildProductSharesResponse(true) });
+});
+
+app.post('/api/portal/product-shares', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const name = cleanText(body.name, 80);
+  const rawSlug = slugifyAppId(body.slug || name);
+  const category = cleanText(body.category, 50) || 'Digital Product';
+  const targetUrl = cleanText(body.targetUrl, 240);
+  const sharePitch = cleanMultiline(body.sharePitch, 200);
+  const shareEnabled = body.shareEnabled !== false;
+
+  if (name.length < 2) {
+    return res.status(400).json({ error: 'Provide a product name (at least 2 characters).' });
+  }
+  if (!APP_SLUG_RE.test(rawSlug)) {
+    return res.status(400).json({ error: 'Provide a valid URL slug (letters, numbers, hyphens).' });
+  }
+  if (!isSafeProductUrl(targetUrl)) {
+    return res.status(400).json({ error: 'Provide a valid https:// or http:// target URL.' });
+  }
+
+  const ws = readWorkspace();
+  const list = Array.isArray(ws.productShares) ? ws.productShares : [];
+  if (list.some((p) => String(p.slug || '').toLowerCase() === rawSlug)) {
+    return res.status(409).json({ error: 'A share link with that product slug already exists.' });
+  }
+
+  const entry = {
+    id: `prs_${crypto.randomBytes(5).toString('hex')}`,
+    slug: rawSlug,
+    name,
+    category,
+    targetUrl,
+    sharePitch,
+    shareEnabled,
+    isBuiltin: false,
+    updatedBy: user.displayName || user.username,
+    updatedAt: new Date().toISOString().slice(0, 10),
+  };
+  ws.productShares = [entry, ...list].slice(0, 100);
+  saveWorkspace(ws);
+  logAudit(user, 'PRODUCT_SHARE_ADD', `${name} (#product-${rawSlug})`);
+  return res.status(201).json({ product: { ...entry, shareUrl: `https://silabs.com.ng/#product-${rawSlug}` } });
+});
+
+app.patch('/api/portal/product-shares/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const targetId = cleanText(req.params.id, 40);
+  const ws = readWorkspace();
+  const list = Array.isArray(ws.productShares) ? ws.productShares : [];
+  const idx = list.findIndex((p) => p.id === targetId);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Product share entry not found.' });
+  }
+
+  const item = { ...list[idx] };
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof body.shareEnabled === 'boolean') {
+    item.shareEnabled = body.shareEnabled;
+  }
+  if (typeof body.sharePitch === 'string') {
+    item.sharePitch = cleanMultiline(body.sharePitch, 200);
+  }
+  if (typeof body.targetUrl === 'string' && body.targetUrl.trim() !== '') {
+    if (!isSafeProductUrl(body.targetUrl)) {
+      return res.status(400).json({ error: 'Target URL must use http:// or https://.' });
+    }
+    item.targetUrl = cleanText(body.targetUrl, 240);
+  }
+  if (!item.isBuiltin) {
+    if (typeof body.name === 'string' && body.name.trim().length >= 2) {
+      item.name = cleanText(body.name, 80);
+    }
+    if (typeof body.category === 'string' && body.category.trim().length >= 2) {
+      item.category = cleanText(body.category, 50);
+    }
+  }
+  item.updatedBy = user.displayName || user.username;
+  item.updatedAt = new Date().toISOString().slice(0, 10);
+  list[idx] = item;
+  ws.productShares = list;
+  saveWorkspace(ws);
+  logAudit(user, 'PRODUCT_SHARE_UPDATE', `${item.name} (${item.shareEnabled ? 'Active' : 'Paused'})`);
+  return res.json({ product: { ...item, shareUrl: `https://silabs.com.ng/#product-${item.slug}` } });
+});
+
+app.delete('/api/portal/product-shares/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const targetId = cleanText(req.params.id, 40);
+  const ws = readWorkspace();
+  const list = Array.isArray(ws.productShares) ? ws.productShares : [];
+  const found = list.find((p) => p.id === targetId);
+  if (!found) {
+    return res.status(404).json({ error: 'Product share entry not found.' });
+  }
+  if (found.isBuiltin) {
+    return res.status(400).json({ error: 'Built-in Silabs products cannot be deleted. Pause sharing instead.' });
+  }
+  ws.productShares = list.filter((p) => p.id !== targetId);
+  saveWorkspace(ws);
+  logAudit(user, 'PRODUCT_SHARE_DELETE', found.name || targetId);
+  return res.json({ ok: true });
+});
+
+app.get('/api/portal/customers', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const ws = readWorkspace();
+  const customers = Array.isArray(ws.customers) ? ws.customers : [];
+  return res.json({ customers });
+});
+
+app.post('/api/portal/customers', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const name = cleanText(body.name, 100);
+  const contactName = cleanText(body.contactName, 80);
+  const email = cleanText(body.email, 100);
+  const phone = cleanText(body.phone, 40);
+  const product = cleanText(body.product, 60) || 'Custom Software';
+  const status = ['Active', 'Onboarding', 'Lead', 'Inactive'].includes(body.status) ? body.status : 'Active';
+  const ownerRole = ['admin', 'ceo', 'coo', 'cfo', 'ciso', 'cpo', 'cmo', 'chro'].includes(body.ownerRole) ? body.ownerRole : (user.workspaceRole || 'cmo');
+  const accountValue = Math.max(0, Math.round(Number(body.accountValue || 0)));
+  const notes = cleanMultiline(body.notes, 300);
+
+  if (name.length < 2) {
+    return res.status(400).json({ error: 'Provide a customer or organization name (at least 2 characters).' });
+  }
+  if (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Provide a valid email address or leave email blank.' });
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const entry = {
+    id: `cus_${crypto.randomBytes(5).toString('hex')}`,
+    name,
+    contactName,
+    email,
+    phone,
+    product,
+    status,
+    ownerRole,
+    accountValue,
+    notes,
+    createdAt: today,
+    updatedAt: today,
+  };
+  const ws = readWorkspace();
+  ws.customers = [entry, ...(Array.isArray(ws.customers) ? ws.customers : [])].slice(0, 200);
+  saveWorkspace(ws);
+  logAudit(user, 'CUSTOMER_ADD', `${name} (${product})`);
+  return res.status(201).json({ customer: entry });
+});
+
+app.patch('/api/portal/customers/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const targetId = cleanText(req.params.id, 40);
+  const ws = readWorkspace();
+  const list = Array.isArray(ws.customers) ? ws.customers : [];
+  const idx = list.findIndex((c) => c.id === targetId);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Customer not found.' });
+  }
+  const item = { ...list[idx] };
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof body.status === 'string' && ['Active', 'Onboarding', 'Lead', 'Inactive'].includes(body.status)) {
+    item.status = body.status;
+  }
+  if (typeof body.ownerRole === 'string' && ['admin', 'ceo', 'coo', 'cfo', 'ciso', 'cpo', 'cmo', 'chro'].includes(body.ownerRole)) {
+    item.ownerRole = body.ownerRole;
+  }
+  if (body.accountValue !== undefined) {
+    item.accountValue = Math.max(0, Math.round(Number(body.accountValue || 0)));
+  }
+  if (typeof body.notes === 'string') {
+    item.notes = cleanMultiline(body.notes, 300);
+  }
+  item.updatedAt = new Date().toISOString().slice(0, 10);
+  list[idx] = item;
+  ws.customers = list;
+  saveWorkspace(ws);
+  logAudit(user, 'CUSTOMER_UPDATE', `${item.name} (${item.status})`);
+  return res.json({ customer: item });
+});
+
+app.delete('/api/portal/customers/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const targetId = cleanText(req.params.id, 40);
+  const ws = readWorkspace();
+  const prev = Array.isArray(ws.customers) ? ws.customers : [];
+  const found = prev.find((c) => c.id === targetId);
+  ws.customers = prev.filter((c) => c.id !== targetId);
+  saveWorkspace(ws);
+  logAudit(user, 'CUSTOMER_DELETE', (found && found.name) || targetId);
+  return res.json({ ok: true });
+});
+
+const INTER_ROLE_KEYS = new Set(['admin', 'ceo', 'coo', 'cfo', 'ciso', 'cpo', 'cmo', 'chro']);
+const REQUEST_STATUSES = new Set(['Open', 'In Review', 'Approved', 'Completed', 'Declined']);
+
+app.get('/api/portal/requests', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const ws = readWorkspace();
+  const requests = Array.isArray(ws.requests) ? ws.requests : [];
+  const customers = Array.isArray(ws.customers) ? ws.customers : [];
+  return res.json({ requests, customerNames: customers.map((c) => c.name).filter(Boolean) });
+});
+
+app.post('/api/portal/requests', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role !== 'admin' && user.role !== 'editor') {
+    return res.status(403).json({ error: 'Editor or Administrator permission required.' });
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const title = cleanText(body.title, 120);
+  const toRole = cleanText(String(body.toRole || '').toLowerCase(), 20);
+  const category = cleanText(body.category, 50) || 'Operations & Vendor';
+  const priority = ['Urgent', 'High', 'Normal', 'Low'].includes(body.priority) ? body.priority : 'Normal';
+  const customerName = cleanText(body.customerName, 100);
+  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.dueDate || '')) ? body.dueDate : '';
+  const description = cleanMultiline(body.description, 400);
+
+  if (title.length < 3) {
+    return res.status(400).json({ error: 'Provide a request summary title (at least 3 characters).' });
+  }
+  if (!INTER_ROLE_KEYS.has(toRole)) {
+    return res.status(400).json({ error: 'Select a valid target role.' });
+  }
+
+  const fromRole = user.workspaceRole || (user.role === 'admin' ? 'admin' : 'general');
+  const today = new Date().toISOString().slice(0, 10);
+  const entry = {
+    id: `req_${crypto.randomBytes(5).toString('hex')}`,
+    title,
+    fromRole,
+    fromUser: user.displayName || user.username,
+    fromUserId: user.id,
+    toRole,
+    category,
+    priority,
+    customerName,
+    dueDate,
+    description,
+    status: 'Open',
+    resolutionNote: '',
+    respondedBy: '',
+    createdAt: today,
+    updatedAt: today,
+  };
+  const ws = readWorkspace();
+  ws.requests = [entry, ...(Array.isArray(ws.requests) ? ws.requests : [])].slice(0, 200);
+  saveWorkspace(ws);
+  logAudit(user, 'ROLE_REQUEST_ADD', `${fromRole.toUpperCase()} -> ${toRole.toUpperCase()}: ${title}`);
+  return res.status(201).json({ request: entry });
+});
+
+app.patch('/api/portal/requests/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role === 'viewer') {
+    return res.status(403).json({ error: 'Viewer accounts cannot update portal requests.' });
+  }
+  const targetId = cleanText(req.params.id, 40);
+  const ws = readWorkspace();
+  const list = Array.isArray(ws.requests) ? ws.requests : [];
+  const idx = list.findIndex((r) => r.id === targetId);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Portal request not found.' });
+  }
+
+  const item = { ...list[idx] };
+  const wsRole = user.workspaceRole || (user.role === 'admin' ? 'admin' : 'general');
+  const canRespond = user.role === 'admin'
+    || wsRole === 'ceo'
+    || wsRole === item.toRole
+    || wsRole === item.fromRole
+    || user.id === item.fromUserId;
+  if (!canRespond) {
+    return res.status(403).json({ error: 'Only administrators, leadership, or involved roles can update this request.' });
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  if (typeof body.status === 'string' && REQUEST_STATUSES.has(body.status)) {
+    item.status = body.status;
+  }
+  if (typeof body.resolutionNote === 'string') {
+    item.resolutionNote = cleanMultiline(body.resolutionNote, 300);
+  }
+  item.respondedBy = user.displayName || user.username;
+  item.updatedAt = new Date().toISOString().slice(0, 10);
+  list[idx] = item;
+  ws.requests = list;
+  saveWorkspace(ws);
+  logAudit(user, 'ROLE_REQUEST_UPDATE', `${item.title} -> ${item.status}`);
+  return res.json({ request: item });
+});
+
+app.delete('/api/portal/requests/:id', (req, res) => {
+  const user = verifyBearerUser(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  if (user.role === 'viewer') {
+    return res.status(403).json({ error: 'Viewer accounts cannot delete portal requests.' });
+  }
+  const targetId = cleanText(req.params.id, 40);
+  const ws = readWorkspace();
+  const list = Array.isArray(ws.requests) ? ws.requests : [];
+  const found = list.find((r) => r.id === targetId);
+  if (!found) {
+    return res.status(404).json({ error: 'Portal request not found.' });
+  }
+  const wsRole = user.workspaceRole || (user.role === 'admin' ? 'admin' : 'general');
+  const canDelete = user.role === 'admin' || found.fromUserId === user.id || wsRole === found.fromRole;
+  if (!canDelete) {
+    return res.status(403).json({ error: 'Only an administrator or the requesting role can remove this request.' });
+  }
+  ws.requests = list.filter((r) => r.id !== targetId);
+  saveWorkspace(ws);
+  logAudit(user, 'ROLE_REQUEST_DELETE', found.title || targetId);
   return res.json({ ok: true });
 });
 
@@ -977,9 +2236,11 @@ app.use((req, res, next) => {
     '/tests',
     '/portal/data',
     '/portal/uploads',
+    '/portal/src',
     '/server.js',
     '/package.json',
     '/package-lock.json',
+    '/tsconfig.json',
     '/bun.lock',
     '/.env',
     '/.htaccess',

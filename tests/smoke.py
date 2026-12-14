@@ -67,12 +67,21 @@ assert directors_html.index('class="org-tier-root"') < directors_html.index('cla
 assert 'id="managing-directors"' in directors_html
 assert directors_html.count('<article class="org-node') == 7
 assert directors_html.count('class="director-card director-mandate-card') == 6
-for director in ("Mr. Simeon Serverun", "Mr. Ishaq Muhammad Idris", "Mr. Abubakar M. Sadiq", "Mr. Ahmad Abdullahi", "Miss. Simon Nancy Mshellia", "Miss. Abel Priscilla", "Mr. Ishaya Hakuri"):
+for director in ("Mr. Sarverun Simeon Tertese", "Mr. Ishaq Muhammad Idris", "Mr. Abubakar M. Sadiq", "Mr. Ahmad Abdullahi", "Miss. Simon Nancy Mshellia", "Miss. Abel Priscilla", "Mr. Ishaya Hakuri"):
     assert director in directors_html, f"Missing director: {director}"
 assert "Agape Dimas" not in source, "Former HR director should not appear on website"
 assert "Abu Princess Tarfa" not in source, "Consolidated former infosec director should not appear in confirmed 7-director structure"
-assert "Managing Director &amp; Director of Technology and Innovation" in directors_html
-assert "Director of Media and Public Relations &amp; Director of Information Security" in directors_html
+for role_title in (
+    "Chief Executive Officer &amp; Chief Technology Officer (CEO &amp; CTO)",
+    "Chief Operating Officer (COO)",
+    "Chief Financial Officer (CFO)",
+    "Chief Communications Officer &amp; Chief Information Security Officer (CISO)",
+    "Chief Project Officer (CPO)",
+    "Chief Marketing Officer (CMO)",
+    "Chief Human Resources Officer (CHRO)",
+):
+    assert role_title in directors_html, f"Missing executive role: {role_title}"
+assert "c-suite" not in source.lower(), "Avoid explicit C-Suite phrasing in public copy"
 assert "https://sarverunportfolio.vercel.app" in directors_html
 assert "/assets/aistudio/file_00000000afb471f5bfc8b0b844ce24a4_852dbe38.png" in directors_html
 assert directors_html.count("/assets/aistudio/WhatsApp_Image_2026-04-02_at_11.37.42_af21f82b.jpeg") == 2
@@ -85,8 +94,14 @@ assert "M.Sc in Financial Engineering In View" in directors_html
 assert "CGPA" not in directors_html
 assert "confirmed" not in directors_html.lower()
 assert directors_html.count('class="director-share-btn') == 14
-for slug in ("director-simeon-serverun", "director-ishaq-muhammad-idris", "director-abubakar-m-sadiq", "director-ahmad-abdullahi", "director-simon-nancy-mshellia", "director-abel-priscilla", "director-ishaya-hakuri"):
+for slug in ("director-simeon-sarverun", "director-ishaq-muhammad-idris", "director-abubakar-m-sadiq", "director-ahmad-abdullahi", "director-simon-nancy-mshellia", "director-abel-priscilla", "director-ishaya-hakuri"):
     assert f'id="{slug}"' in directors_html, f"Missing shareable anchor: {slug}"
+assert "Your Photos. Your Look. Your Choice." in products_html
+assert "Batch Photo Editing" in products_html and "AI Metadata Cleanup" in products_html
+assert 'id="product-ovaai"' in products_html and 'id="product-minimids"' in products_html
+assert 'data-product-share-id="product-ovaai"' in products_html
+assert 'data-product-share-id="product-minimids"' in products_html
+assert "customApps" in js and "product_share" in js
 assert "silabs-official.webp" in source and "unixpress-official.webp" in source
 print("PASS: official logos, six products, two partners and confirmed seven-director organogram")
 
@@ -120,7 +135,7 @@ print("PASS: light animated computing hero, accessible motion, expanded company 
 # turn the decorative animation into a third grid column.
 asset_cache = next(h for h in headers["headers"] if h["source"] == "/assets/(.*)")
 assert next(h["value"] for h in asset_cache["headers"] if h["key"] == "Cache-Control") == "public, max-age=0, must-revalidate"
-assert 'href="/assets/styles.css?v=20261206-board-share12"' in source, "Stylesheet needs a fresh asset URL"
+assert 'href="/assets/styles.css?v=20261213-apk-share1"' in source, "Stylesheet needs a fresh asset URL"
 assert '<span class="tech-code code-one"></span>' in source
 assert '<span class="tech-code code-two"></span>' in source
 assert '<span class="tech-code code-three"></span>' in source
@@ -164,8 +179,8 @@ assert "https://wa.me/2349039930006?text=" in js
 assert "encodeURIComponent(body)" in js
 assert "event.submitter" in js and "form.reportValidity()" in js
 assert 'a[data-enquiry-service]' in js
-assert 'src="/assets/site.js?v=20261206-board-share3"' in source
+assert 'src="/assets/site.js?v=20261213-apk-share1"' in source
 assert 'Agape Dimas' not in source
-assert "Director of Media and Public Relations &amp; Director of Information Security" in source
+assert "Chief Communications Officer &amp; Chief Information Security Officer (CISO)" in source
 assert "HOSPITALITY TECHNOLOGY" in source
 print("PASS: offers, conversion flow, honest WhatsApp/email handoff, preserved company content")
