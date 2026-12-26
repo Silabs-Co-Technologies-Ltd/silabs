@@ -1,0 +1,50 @@
+{
+  "id": "ceo",
+  "shortTitle": "CEO & CTO",
+  "title": "Executive & Engineering Workspace",
+  "owner": "Mr. Sarverun Simeon Tertese",
+  "standardVersion": "1.0.0",
+  "status": "active",
+  "primaryDataSection": "executive",
+  "sharedModules": [
+    "overview",
+    "finance",
+    "customers",
+    "requests",
+    "directory",
+    "notices",
+    "documents"
+  ],
+  "kpis": [
+    {
+      "label": "Net Cash Flow",
+      "source": "finance"
+    },
+    {
+      "label": "Active Projects",
+      "source": "projects"
+    },
+    {
+      "label": "Active Personnel",
+      "source": "hr"
+    },
+    {
+      "label": "Sales Pipeline",
+      "source": "marketing"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Financial Management",
+      "href": "/portal/workspaces/cfo/"
+    },
+    {
+      "label": "Project Delivery",
+      "href": "/portal/workspaces/cpo/"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

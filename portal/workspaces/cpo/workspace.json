@@ -1,0 +1,47 @@
+{
+  "id": "cpo",
+  "shortTitle": "CPO",
+  "title": "Project Delivery Workspace",
+  "owner": "Miss. Abel Priscilla",
+  "standardVersion": "1.0.0",
+  "status": "building",
+  "primaryDataSection": "projects",
+  "sharedModules": [
+    "overview",
+    "customers",
+    "requests",
+    "notices"
+  ],
+  "kpis": [
+    {
+      "label": "Total Projects",
+      "source": "projects"
+    },
+    {
+      "label": "Active Delivery",
+      "source": "projects"
+    },
+    {
+      "label": "In Review / QA",
+      "source": "projects"
+    },
+    {
+      "label": "Average Progress",
+      "source": "projects"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Customers",
+      "href": "/portal/?tab=customers"
+    },
+    {
+      "label": "Role Requests",
+      "href": "/portal/?tab=requests"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "id": "admin",
+  "shortTitle": "Admin",
+  "title": "System Administrator Workspace",
+  "owner": "System Administrator",
+  "standardVersion": "1.0.0",
+  "status": "active",
+  "primaryDataSection": "audit",
+  "sharedModules": [
+    "overview",
+    "finance",
+    "customers",
+    "requests",
+    "directory",
+    "notices",
+    "apks",
+    "users",
+    "documents"
+  ],
+  "kpis": [
+    {
+      "label": "Role Suites Active",
+      "source": "workspaces"
+    },
+    {
+      "label": "Audit Events",
+      "source": "audit"
+    },
+    {
+      "label": "Backup Format",
+      "source": "backup"
+    },
+    {
+      "label": "Uniformity Status",
+      "source": "standards"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Manage Users",
+      "href": "/portal/?tab=users"
+    },
+    {
+      "label": "Manage APKs",
+      "href": "/portal/?tab=apks"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

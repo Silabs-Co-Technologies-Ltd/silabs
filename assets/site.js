@@ -114,6 +114,24 @@
 
       var channel = event.submitter && event.submitter.dataset.channel === "email" ? "email" : "whatsapp";
       trackEvent(channel === "email" ? "enquiry_email" : "enquiry_whatsapp", service);
+      if (typeof window.fetch === "function") {
+        try {
+          window.fetch("/portal/enquiry.php", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: name,
+              email: email,
+              service: service,
+              stage: stage,
+              budget: budget,
+              message: message,
+              channel: channel
+            }),
+            keepalive: true
+          }).catch(function () {});
+        } catch (_err) {}
+      }
       if (channel === "email") {
         var subject = "Project enquiry: " + service;
         if (feedback) { feedback.textContent = "Your email app should open with a draft. Review it and press Send there. Nothing has been sent yet."; }

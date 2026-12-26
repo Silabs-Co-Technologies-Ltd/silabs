@@ -46,10 +46,18 @@ if ($currentUser !== null) {
         $defaultUserTab = 'workspace';
     }
 }
-$activeTab = isset($_GET['tab']) && in_array($_GET['tab'], $allowedTabs, true)
-    ? (string) $_GET['tab']
-    : $defaultUserTab;
-$activeRoleWs = isset($_GET['ws']) ? strtolower(trim((string) $_GET['ws'])) : ($currentUser['workspaceRole'] ?? 'admin');
+$lockedWorkspace = isset($SILABS_LOCKED_WORKSPACE) && is_string($SILABS_LOCKED_WORKSPACE)
+    ? strtolower(trim($SILABS_LOCKED_WORKSPACE))
+    : '';
+$isLockedWs = $lockedWorkspace !== '' && in_array($lockedWorkspace, SILABS_INTER_ROLE_KEYS, true);
+$activeTab = $isLockedWs
+    ? 'workspace'
+    : (isset($_GET['tab']) && in_array($_GET['tab'], $allowedTabs, true)
+        ? (string) $_GET['tab']
+        : $defaultUserTab);
+$activeRoleWs = $isLockedWs
+    ? $lockedWorkspace
+    : (isset($_GET['ws']) ? strtolower(trim((string) $_GET['ws'])) : ($currentUser['workspaceRole'] ?? 'admin'));
 if (!in_array($activeRoleWs, $allowedWorkspaces, true)) {
     $activeRoleWs = $allowedWorkspaces[0] ?? '';
 }
@@ -920,6 +928,268 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
                 }
+            } elseif ($action === 'cus_handoff_project') {
+                $activeTab = 'customers';
+                if (!$canEdit) {
+                    $error = 'Editor or Administrator permission required.';
+                } else {
+                    $targetId = silabs_clean_text((string) ($_POST['item_id'] ?? ''), 40);
+                    $wsData = silabs_read_workspace();
+                    $cusList = is_array($wsData['customers'] ?? null) ? $wsData['customers'] : [];
+                    $foundIdx = -1;
+                    foreach ($cusList as $idx => $item) {
+                        if (($item['id'] ?? '') === $targetId) {
+                            $foundIdx = $idx;
+                            break;
+                        }
+                    }
+                    if ($foundIdx === -1) {
+                        $error = 'Customer not found.';
+                    } else {
+                        $cust = $cusList[$foundIdx];
+                        $today = gmdate('Y-m-d');
+                        $deadline = gmdate('Y-m-d', strtotime('+21 days'));
+                        $pName = silabs_clean_text((string) ($_POST['project_name'] ?? ''), 100);
+                        if ($pName === '') {
+                            $pName = silabs_clean_text((string) ($cust['name'] ?? 'Customer') . ' — ' . (string) ($cust['product'] ?? 'Delivery'), 100);
+                        }
+                        $project = [
+                            'id' => 'prj_' . bin2hex(random_bytes(5)),
+                            'name' => $pName,
+                            'client' => (string) ($cust['name'] ?? ''),
+                            'customerId' => (string) ($cust['id'] ?? ''),
+                            'owner' => $currentUser['displayName'] ?: $currentUser['username'],
+                            'deadline' => $deadline,
+                            'progress' => 10,
+                            'status' => 'Planning',
+                            'milestone' => 'Kickoff initiated from customer record (' . (string) ($cust['product'] ?? 'Custom Software') . ')',
+                        ];
+                        $prjList = is_array($wsData['projects'] ?? null) ? $wsData['projects'] : [];
+                        array_unshift($prjList, $project);
+                        $wsData['projects'] = array_slice($prjList, 0, 120);
+                        if (($cust['status'] ?? '') === 'Lead') {
+                            $cusList[$foundIdx]['status'] = 'Onboarding';
+                            $cusList[$foundIdx]['updatedAt'] = $today;
+                            $wsData['customers'] = $cusList;
+                        }
+                        silabs_save_workspace($wsData);
+                        silabs_log_audit($currentUser, 'CUSTOMER_HANDOFF_PROJECT', (string) ($cust['name'] ?? '') . ' -> ' . $pName);
+                        $notice = 'Project created in CPO Delivery Board for ' . (string) ($cust['name'] ?? 'customer') . '.';
+                    }
+                }
+            } elseif ($action === 'billing_settings_save') {
+                $returnTab = (string) ($_POST['return_tab'] ?? 'finance');
+                $activeTab = ($returnTab === 'workspace') ? 'workspace' : 'finance';
+                if ($currentUser['role'] === 'viewer' || !($isAdmin || in_array($wsRoleCur, ['cfo', 'ceo'], true))) {
+                    $error = 'Administrator, CFO, or CEO permission required.';
+                } else {
+                    $wsData = silabs_read_workspace();
+                    $prev = is_array($wsData['billingSettings'] ?? null) ? $wsData['billingSettings'] : silabs_workspace_defaults()['billingSettings'];
+                    $rawDomain = silabs_clean_text((string) ($_POST['domain'] ?? ''), 120);
+                    $next = array_merge($prev, [
+                        'companyName' => silabs_clean_text((string) ($_POST['company_name'] ?? ''), 100) ?: (string) $prev['companyName'],
+                        'tagline' => silabs_clean_text((string) ($_POST['tagline'] ?? ''), 80),
+                        'domain' => silabs_is_safe_product_url($rawDomain) ? $rawDomain : (string) $prev['domain'],
+                        'email' => silabs_clean_text((string) ($_POST['email'] ?? ''), 100),
+                        'phone' => silabs_clean_text((string) ($_POST['phone'] ?? ''), 40),
+                        'address' => silabs_clean_multiline((string) ($_POST['address'] ?? ''), 180),
+                        'bankName' => silabs_clean_text((string) ($_POST['bank_name'] ?? ''), 80),
+                        'accountName' => silabs_clean_text((string) ($_POST['account_name'] ?? ''), 100),
+                        'accountNumber' => silabs_clean_text((string) ($_POST['account_number'] ?? ''), 30),
+                        'sortCode' => silabs_clean_text((string) ($_POST['sort_code'] ?? ''), 30),
+                        'tin' => silabs_clean_text((string) ($_POST['tin'] ?? ''), 40),
+                        'vatRate' => max(0.0, min(50.0, (float) ($_POST['vat_rate'] ?? $prev['vatRate'] ?? 7.5))),
+                        'paymentNote' => silabs_clean_multiline((string) ($_POST['payment_note'] ?? ''), 240),
+                    ]);
+                    $wsData['billingSettings'] = $next;
+                    silabs_save_workspace($wsData);
+                    silabs_log_audit($currentUser, 'BILLING_SETTINGS_UPDATE', (string) $next['companyName'] . ' (' . ($next['bankName'] !== '' ? $next['bankName'] : 'bank updated') . ')');
+                    $notice = 'Company & bank transfer details saved.';
+                }
+            } elseif (in_array($action, ['doc_create', 'doc_update', 'doc_convert', 'doc_delete'], true)) {
+                $returnTab = (string) ($_POST['return_tab'] ?? 'finance');
+                $activeTab = ($returnTab === 'workspace') ? 'workspace' : 'finance';
+                if (!silabs_has_doc_write_access($currentUser)) {
+                    $error = 'You do not have permission to manage financial documents.';
+                } else {
+                    $wsData = silabs_read_workspace();
+                    $bs = is_array($wsData['billingSettings'] ?? null) ? $wsData['billingSettings'] : silabs_workspace_defaults()['billingSettings'];
+                    $docs = is_array($wsData['documents'] ?? null) ? $wsData['documents'] : [];
+                    $today = gmdate('Y-m-d');
+
+                    if ($action === 'doc_create') {
+                        $docType = in_array((string) ($_POST['doc_type'] ?? ''), ['quote', 'invoice', 'receipt'], true) ? (string) $_POST['doc_type'] : 'quote';
+                        $cName = silabs_clean_text((string) ($_POST['customer_name'] ?? ''), 100);
+                        $descs = is_array($_POST['item_desc'] ?? null) ? $_POST['item_desc'] : [];
+                        $qtys = is_array($_POST['item_qty'] ?? null) ? $_POST['item_qty'] : [];
+                        $prices = is_array($_POST['item_price'] ?? null) ? $_POST['item_price'] : [];
+                        $items = [];
+                        $subtotal = 0.0;
+                        $countLines = min(30, count($descs));
+                        for ($i = 0; $i < $countLines; $i++) {
+                            $dText = silabs_clean_text((string) ($descs[$i] ?? ''), 140);
+                            $qty = max(0.01, min(10000.0, (float) ($qtys[$i] ?? 1)));
+                            $unitPrice = max(0, (int) round((float) ($prices[$i] ?? 0)));
+                            if ($dText !== '' && $unitPrice > 0) {
+                                $qtyRounded = round($qty, 2);
+                                $items[] = ['description' => $dText, 'qty' => $qtyRounded, 'unitPrice' => $unitPrice];
+                                $subtotal += $qtyRounded * $unitPrice;
+                            }
+                        }
+                        $subtotalInt = (int) round($subtotal);
+                        if (strlen($cName) < 2) {
+                            $error = 'Provide a customer or client name.';
+                        } elseif (empty($items) || $subtotalInt <= 0) {
+                            $error = 'Add at least one line item with a description and positive unit price.';
+                        } else {
+                            $vatEnabled = ((string) ($_POST['vat_enabled'] ?? '0')) === '1';
+                            $rawRate = (float) ($bs['vatRate'] ?? 7.5);
+                            $vatRate = $vatEnabled ? max(0.0, min(50.0, $rawRate)) : 0.0;
+                            $vatAmt = $vatEnabled ? (int) round($subtotalInt * ($vatRate / 100.0)) : 0;
+                            $total = $subtotalInt + $vatAmt;
+                            $seqKey = $docType === 'invoice' ? 'nextInvoiceSeq' : ($docType === 'receipt' ? 'nextReceiptSeq' : 'nextQuoteSeq');
+                            $seq = max(1, (int) ($bs[$seqKey] ?? 1));
+                            $docNumber = silabs_format_doc_number($docType, $seq);
+                            $bs[$seqKey] = $seq + 1;
+                            $wsData['billingSettings'] = $bs;
+
+                            $issueDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_POST['issue_date'] ?? '')) ? (string) $_POST['issue_date'] : $today;
+                            $dueDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_POST['due_date'] ?? '')) ? (string) $_POST['due_date'] : gmdate('Y-m-d', strtotime('+14 days'));
+                            $newDoc = [
+                                'id' => 'doc_' . bin2hex(random_bytes(5)),
+                                'type' => $docType,
+                                'docNumber' => $docNumber,
+                                'status' => $docType === 'receipt' ? 'Paid' : 'Draft',
+                                'customerId' => silabs_clean_text((string) ($_POST['customer_id'] ?? ''), 40),
+                                'customerName' => $cName,
+                                'customerContact' => silabs_clean_text((string) ($_POST['customer_contact'] ?? ''), 80),
+                                'customerEmail' => silabs_clean_text((string) ($_POST['customer_email'] ?? ''), 100),
+                                'customerPhone' => silabs_clean_text((string) ($_POST['customer_phone'] ?? ''), 40),
+                                'issueDate' => $issueDate,
+                                'dueDate' => $dueDate,
+                                'vatEnabled' => $vatEnabled,
+                                'vatRate' => $vatRate,
+                                'items' => $items,
+                                'subtotal' => $subtotalInt,
+                                'vatAmount' => $vatAmt,
+                                'total' => $total,
+                                'notes' => silabs_clean_multiline((string) ($_POST['notes'] ?? ''), 360),
+                                'linkedDocId' => '',
+                                'createdBy' => $currentUser['displayName'] ?: $currentUser['username'],
+                                'createdAt' => $today,
+                                'updatedAt' => $today,
+                            ];
+                            array_unshift($docs, $newDoc);
+                            $wsData['documents'] = array_slice($docs, 0, 300);
+                            silabs_save_workspace($wsData);
+                            silabs_log_audit($currentUser, 'DOCUMENT_CREATE', $docNumber . ' (' . $cName . ' · ₦' . $total . ')');
+                            $notice = $docNumber . ' created for ' . $cName . '.';
+                        }
+                    } elseif ($action === 'doc_update') {
+                        $docId = silabs_clean_text((string) ($_POST['doc_id'] ?? ''), 40);
+                        $newStatus = (string) ($_POST['status'] ?? '');
+                        foreach ($docs as $idx => $d) {
+                            if (($d['id'] ?? '') !== $docId) {
+                                continue;
+                            }
+                            if (in_array($newStatus, ['Draft', 'Sent', 'Accepted', 'Paid', 'Void'], true)) {
+                                $docs[$idx]['status'] = $newStatus;
+                            }
+                            $docs[$idx]['updatedAt'] = $today;
+                            $wsData['documents'] = $docs;
+                            silabs_save_workspace($wsData);
+                            silabs_log_audit($currentUser, 'DOCUMENT_UPDATE', (string) ($d['docNumber'] ?? $docId) . ' -> ' . $docs[$idx]['status']);
+                            $notice = 'Document status updated.';
+                            break;
+                        }
+                    } elseif ($action === 'doc_convert') {
+                        $docId = silabs_clean_text((string) ($_POST['doc_id'] ?? ''), 40);
+                        $toType = ((string) ($_POST['to_type'] ?? '')) === 'receipt' ? 'receipt' : 'invoice';
+                        $foundIdx = -1;
+                        foreach ($docs as $idx => $d) {
+                            if (($d['id'] ?? '') === $docId) {
+                                $foundIdx = $idx;
+                                break;
+                            }
+                        }
+                        if ($foundIdx === -1) {
+                            $error = 'Source document not found.';
+                        } else {
+                            $src = $docs[$foundIdx];
+                            $seqKey = $toType === 'receipt' ? 'nextReceiptSeq' : 'nextInvoiceSeq';
+                            $seq = max(1, (int) ($bs[$seqKey] ?? 1));
+                            $docNumber = silabs_format_doc_number($toType, $seq);
+                            $bs[$seqKey] = $seq + 1;
+                            $wsData['billingSettings'] = $bs;
+
+                            $converted = array_merge($src, [
+                                'id' => 'doc_' . bin2hex(random_bytes(5)),
+                                'type' => $toType,
+                                'docNumber' => $docNumber,
+                                'status' => $toType === 'receipt' ? 'Paid' : 'Draft',
+                                'issueDate' => $today,
+                                'dueDate' => $toType === 'receipt' ? $today : gmdate('Y-m-d', strtotime('+14 days')),
+                                'linkedDocId' => (string) ($src['id'] ?? ''),
+                                'createdBy' => $currentUser['displayName'] ?: $currentUser['username'],
+                                'createdAt' => $today,
+                                'updatedAt' => $today,
+                            ]);
+                            if ($toType === 'receipt') {
+                                $docs[$foundIdx]['status'] = 'Paid';
+                                $docs[$foundIdx]['updatedAt'] = $today;
+                                $finList = is_array($wsData['finance'] ?? null) ? $wsData['finance'] : [];
+                                $existsRef = false;
+                                foreach ($finList as $fItem) {
+                                    $ref = (string) ($fItem['reference'] ?? '');
+                                    if ($ref === $docNumber || $ref === (string) ($src['docNumber'] ?? '')) {
+                                        $existsRef = true;
+                                        break;
+                                    }
+                                }
+                                if (!$existsRef) {
+                                    array_unshift($finList, [
+                                        'id' => 'fin_' . bin2hex(random_bytes(5)),
+                                        'type' => 'income',
+                                        'title' => (string) ($src['customerName'] ?? 'Client') . ' — Payment (' . (string) ($src['docNumber'] ?? '') . ')',
+                                        'category' => 'Client Revenue',
+                                        'amount' => (int) ($src['total'] ?? 0),
+                                        'status' => 'Paid',
+                                        'reference' => $docNumber,
+                                        'date' => $today,
+                                        'notes' => 'Recorded automatically from receipt ' . $docNumber . ' (linked to ' . (string) ($src['docNumber'] ?? '') . ').',
+                                        'createdBy' => $currentUser['displayName'] ?: $currentUser['username'],
+                                    ]);
+                                    $wsData['finance'] = array_slice($finList, 0, 120);
+                                }
+                            } else {
+                                $docs[$foundIdx]['status'] = 'Accepted';
+                                $docs[$foundIdx]['updatedAt'] = $today;
+                            }
+                            array_unshift($docs, $converted);
+                            $wsData['documents'] = array_slice($docs, 0, 300);
+                            silabs_save_workspace($wsData);
+                            silabs_log_audit($currentUser, 'DOCUMENT_CONVERT', (string) ($src['docNumber'] ?? '') . ' -> ' . $docNumber);
+                            $notice = $docNumber . ' created from ' . (string) ($src['docNumber'] ?? 'source') . ($toType === 'receipt' ? ' and logged to Cash Flow.' : '.');
+                        }
+                    } elseif ($action === 'doc_delete') {
+                        if ($currentUser['role'] === 'viewer' || !($isAdmin || in_array($wsRoleCur, ['cfo', 'ceo'], true))) {
+                            $error = 'Administrator, CFO, or CEO permission required.';
+                        } else {
+                            $docId = silabs_clean_text((string) ($_POST['doc_id'] ?? ''), 40);
+                            $foundNum = $docId;
+                            foreach ($docs as $d) {
+                                if (($d['id'] ?? '') === $docId) {
+                                    $foundNum = (string) ($d['docNumber'] ?? $docId);
+                                    break;
+                                }
+                            }
+                            $wsData['documents'] = array_values(array_filter($docs, static fn ($d) => ($d['id'] ?? '') !== $docId));
+                            silabs_save_workspace($wsData);
+                            silabs_log_audit($currentUser, 'DOCUMENT_DELETE', $foundNum);
+                            $notice = 'Document removed.';
+                        }
+                    }
+                }
             }
         }
     }
@@ -1305,6 +1575,225 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
       <?php endif; ?>
     </section>
     <?php
+    $bs = is_array($workspaceData['billingSettings'] ?? null) ? $workspaceData['billingSettings'] : silabs_workspace_defaults()['billingSettings'];
+    $docsList = is_array($workspaceData['documents'] ?? null) ? $workspaceData['documents'] : [];
+    $cusForQuote = is_array($workspaceData['customers'] ?? null) ? $workspaceData['customers'] : [];
+    $prefillQuoteId = silabs_clean_text((string) ($_GET['quote_customer'] ?? ''), 40);
+    $prefillCus = null;
+    if ($prefillQuoteId !== '') {
+        foreach ($cusForQuote as $cf) {
+            if (($cf['id'] ?? '') === $prefillQuoteId) {
+                $prefillCus = $cf;
+                break;
+            }
+        }
+    }
+    $docsPayloadJson = json_encode(['documents' => $docsList, 'billingSettings' => $bs], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
+    ?>
+    <section class="portal-panel" id="php-branded-docs">
+      <div class="panel-head">
+        <h2>Branded Quotes, Invoices &amp; Receipts</h2>
+        <span>Auto-numbered · 7.5% VAT toggle · Print / Save PDF</span>
+      </div>
+      <script type="application/json" id="php-docs-payload"><?= $docsPayloadJson ?: '{"documents":[],"billingSettings":{}}' ?></script>
+
+      <?php if ($canEdit): ?>
+        <form method="post" class="portal-form" id="php-doc-form">
+          <input type="hidden" name="csrf_token" value="<?= silabs_esc($csrfToken) ?>">
+          <input type="hidden" name="action" value="doc_create">
+          <input type="hidden" name="return_tab" value="<?= silabs_esc($returnTab) ?>">
+          <input type="hidden" name="customer_id" id="php-doc-cus-id" value="<?= silabs_esc((string) ($prefillCus['id'] ?? '')) ?>">
+          <div class="portal-form-grid">
+            <label>
+              <span>Document Type</span>
+              <select name="doc_type">
+                <option value="quote" selected>Quote (QT-<?= gmdate('Y') ?>-<?= sprintf('%03d', max(1, (int) ($bs['nextQuoteSeq'] ?? 1))) ?>)</option>
+                <option value="invoice">Invoice (INV-<?= gmdate('Y') ?>-<?= sprintf('%03d', max(1, (int) ($bs['nextInvoiceSeq'] ?? 1))) ?>)</option>
+                <option value="receipt">Receipt (RCP-<?= gmdate('Y') ?>-<?= sprintf('%03d', max(1, (int) ($bs['nextReceiptSeq'] ?? 1))) ?>)</option>
+              </select>
+            </label>
+            <label>
+              <span>Quick-fill from Customer</span>
+              <select id="php-doc-cus-picker">
+                <option value="">Select customer (optional)...</option>
+                <?php foreach ($cusForQuote as $cf): ?>
+                  <option value="<?= silabs_esc((string) ($cf['id'] ?? '')) ?>"
+                    data-name="<?= silabs_esc((string) ($cf['name'] ?? '')) ?>"
+                    data-contact="<?= silabs_esc((string) ($cf['contactName'] ?? '')) ?>"
+                    data-email="<?= silabs_esc((string) ($cf['email'] ?? '')) ?>"
+                    data-phone="<?= silabs_esc((string) ($cf['phone'] ?? '')) ?>"
+                    data-product="<?= silabs_esc((string) ($cf['product'] ?? '')) ?>"
+                    data-value="<?= (int) ($cf['accountValue'] ?? 0) ?>"
+                    <?= ($prefillCus !== null && ($prefillCus['id'] ?? '') === ($cf['id'] ?? '')) ? 'selected' : '' ?>>
+                    <?= silabs_esc((string) ($cf['name'] ?? '')) ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <label><span>Client / Organization</span><input type="text" name="customer_name" id="php-doc-cus-name" required maxlength="100" value="<?= silabs_esc((string) ($prefillCus['name'] ?? '')) ?>" placeholder="e.g. Royal Crest Suites"></label>
+            <label><span>Contact Person</span><input type="text" name="customer_contact" id="php-doc-cus-contact" maxlength="80" value="<?= silabs_esc((string) ($prefillCus['contactName'] ?? '')) ?>" placeholder="e.g. Tunde Adeyemi"></label>
+            <label><span>Client Email</span><input type="email" name="customer_email" id="php-doc-cus-email" maxlength="100" value="<?= silabs_esc((string) ($prefillCus['email'] ?? '')) ?>" placeholder="billing@client.ng"></label>
+            <label><span>Client Phone</span><input type="text" name="customer_phone" id="php-doc-cus-phone" maxlength="40" value="<?= silabs_esc((string) ($prefillCus['phone'] ?? '')) ?>" placeholder="+234 ..."></label>
+            <label><span>Issue Date</span><input type="date" name="issue_date" value="<?= gmdate('Y-m-d') ?>"></label>
+            <label><span>Due / Valid Until</span><input type="date" name="due_date" value="<?= gmdate('Y-m-d', strtotime('+14 days')) ?>"></label>
+          </div>
+
+          <div class="doc-line-items" id="php-doc-items">
+            <div class="doc-line-row">
+              <input type="text" name="item_desc[]" required maxlength="140" value="<?= $prefillCus !== null ? silabs_esc((string) ($prefillCus['product'] ?? 'Software Services')) : '' ?>" placeholder="Line item description">
+              <input type="number" name="item_qty[]" min="0.01" step="0.01" value="1" class="doc-qty" aria-label="Quantity">
+              <input type="number" name="item_price[]" min="1" value="<?= $prefillCus !== null && (int) ($prefillCus['accountValue'] ?? 0) > 0 ? (int) $prefillCus['accountValue'] : '' ?>" class="doc-price" placeholder="Unit Price (₦)" aria-label="Unit price">
+              <button type="button" class="portal-btn portal-btn-danger portal-btn-sm doc-rm-row" aria-label="Remove item">×</button>
+            </div>
+          </div>
+
+          <div class="dir-actions" style="justify-content:space-between;align-items:center;flex-wrap:wrap;">
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="portal-btn portal-btn-light portal-btn-sm" id="php-doc-add-row">+ Add Line Item</button>
+              <label class="doc-vat-toggle">
+                <input type="checkbox" name="vat_enabled" id="php-doc-vat" value="1" checked>
+                <span>Include <?= silabs_esc((string) ($bs['vatRate'] ?? 7.5)) ?>% Nigeria VAT</span>
+              </label>
+            </div>
+            <div class="doc-totals-bar tabular-nums" id="php-doc-totals" data-vat-rate="<?= silabs_esc((string) ($bs['vatRate'] ?? 7.5)) ?>">Subtotal: ₦0 · VAT: ₦0 · Total: ₦0</div>
+          </div>
+
+          <label><span>Terms / Payment Notes</span><textarea name="notes" rows="2" maxlength="360" placeholder="Validity, deliverables, or transfer notes..."></textarea></label>
+          <div><button type="submit" class="portal-btn portal-btn-primary">Create Branded Document</button></div>
+        </form>
+      <?php endif; ?>
+
+      <div class="budget-divider">
+        <div class="panel-head"><h3>Saved Quotes, Invoices &amp; Receipts</h3><span><?= count($docsList) ?> documents</span></div>
+        <?php if (empty($docsList)): ?>
+          <p class="portal-empty">No documents issued yet. Create your first quote, invoice, or receipt above.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="portal-table">
+              <thead><tr><th>Doc #</th><th>Type</th><th>Client</th><th>Issued / Due</th><th class="text-right">Total (₦)</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                <?php foreach ($docsList as $d): ?>
+                  <?php
+                    $dType = (string) ($d['type'] ?? 'quote');
+                    $dStatus = (string) ($d['status'] ?? 'Draft');
+                    $dStCls = $dStatus === 'Paid' ? 'is-active-state' : ($dStatus === 'Void' ? 'is-paused-state' : 'is-review-state');
+                  ?>
+                  <tr>
+                    <td><strong><?= silabs_esc((string) ($d['docNumber'] ?? '')) ?></strong></td>
+                    <td><span class="event-pill"><?= silabs_esc(strtoupper($dType)) ?></span></td>
+                    <td><?= silabs_esc((string) ($d['customerName'] ?? '')) ?></td>
+                    <td class="tabular-nums"><?= silabs_esc((string) ($d['issueDate'] ?? '')) ?><br><small class="notice-meta">Due <?= silabs_esc((string) ($d['dueDate'] ?? '')) ?></small></td>
+                    <td class="text-right tabular-nums"><strong>₦<?= number_format((int) ($d['total'] ?? 0)) ?></strong><br><small class="notice-meta"><?= !empty($d['vatEnabled']) ? 'Incl. ' . silabs_esc((string) ($d['vatRate'] ?? 7.5)) . '% VAT' : 'VAT exempt' ?></small></td>
+                    <td><span class="share-status-text <?= $dStCls ?>"><?= silabs_esc($dStatus) ?></span></td>
+                    <td>
+                      <div class="user-actions-cell">
+                        <button type="button" class="portal-btn portal-btn-light portal-btn-sm" data-print-doc-id="<?= silabs_esc((string) ($d['id'] ?? '')) ?>">Print / PDF</button>
+                        <?php if ($canEdit && $dType === 'quote'): ?>
+                          <form method="post" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="<?= silabs_esc($csrfToken) ?>">
+                            <input type="hidden" name="action" value="doc_convert">
+                            <input type="hidden" name="return_tab" value="<?= silabs_esc($returnTab) ?>">
+                            <input type="hidden" name="doc_id" value="<?= silabs_esc((string) ($d['id'] ?? '')) ?>">
+                            <input type="hidden" name="to_type" value="invoice">
+                            <button type="submit" class="portal-btn portal-btn-light portal-btn-sm">→ Invoice</button>
+                          </form>
+                        <?php endif; ?>
+                        <?php if ($canEdit && $dType === 'invoice' && $dStatus !== 'Paid'): ?>
+                          <form method="post" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="<?= silabs_esc($csrfToken) ?>">
+                            <input type="hidden" name="action" value="doc_convert">
+                            <input type="hidden" name="return_tab" value="<?= silabs_esc($returnTab) ?>">
+                            <input type="hidden" name="doc_id" value="<?= silabs_esc((string) ($d['id'] ?? '')) ?>">
+                            <input type="hidden" name="to_type" value="receipt">
+                            <button type="submit" class="portal-btn portal-btn-primary portal-btn-sm">→ Receipt</button>
+                          </form>
+                        <?php endif; ?>
+                        <?php if ($canEdit): ?>
+                          <form method="post" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="<?= silabs_esc($csrfToken) ?>">
+                            <input type="hidden" name="action" value="doc_delete">
+                            <input type="hidden" name="return_tab" value="<?= silabs_esc($returnTab) ?>">
+                            <input type="hidden" name="doc_id" value="<?= silabs_esc((string) ($d['id'] ?? '')) ?>">
+                            <button type="submit" class="portal-btn portal-btn-danger portal-btn-sm">Delete</button>
+                          </form>
+                        <?php endif; ?>
+                      </div>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </div>
+
+      <?php if ($canEdit): ?>
+        <div class="budget-divider">
+          <div class="panel-head"><h3>Saved Company &amp; Bank Transfer Details</h3><span>Printed on every quote, invoice &amp; receipt</span></div>
+          <form method="post" class="portal-form">
+            <input type="hidden" name="csrf_token" value="<?= silabs_esc($csrfToken) ?>">
+            <input type="hidden" name="action" value="billing_settings_save">
+            <input type="hidden" name="return_tab" value="<?= silabs_esc($returnTab) ?>">
+            <div class="portal-form-grid">
+              <label><span>Company Name</span><input type="text" name="company_name" required maxlength="100" value="<?= silabs_esc((string) ($bs['companyName'] ?? '')) ?>"></label>
+              <label><span>Tagline</span><input type="text" name="tagline" maxlength="80" value="<?= silabs_esc((string) ($bs['tagline'] ?? '')) ?>"></label>
+              <label><span>Website Domain</span><input type="url" name="domain" maxlength="120" value="<?= silabs_esc((string) ($bs['domain'] ?? 'https://silabs.com.ng')) ?>"></label>
+              <label><span>Billing Email</span><input type="email" name="email" maxlength="100" value="<?= silabs_esc((string) ($bs['email'] ?? '')) ?>"></label>
+              <label><span>Phone</span><input type="text" name="phone" maxlength="40" value="<?= silabs_esc((string) ($bs['phone'] ?? '')) ?>"></label>
+              <label><span>TIN / Tax ID</span><input type="text" name="tin" maxlength="40" value="<?= silabs_esc((string) ($bs['tin'] ?? '')) ?>"></label>
+              <label><span>Bank Name</span><input type="text" name="bank_name" maxlength="80" value="<?= silabs_esc((string) ($bs['bankName'] ?? '')) ?>" placeholder="e.g. Zenith Bank / GTBank"></label>
+              <label><span>Account Name</span><input type="text" name="account_name" maxlength="100" value="<?= silabs_esc((string) ($bs['accountName'] ?? '')) ?>"></label>
+              <label><span>Account Number (NUBAN)</span><input type="text" name="account_number" maxlength="30" value="<?= silabs_esc((string) ($bs['accountNumber'] ?? '')) ?>" placeholder="0123456789"></label>
+              <label><span>Sort Code / SWIFT</span><input type="text" name="sort_code" maxlength="30" value="<?= silabs_esc((string) ($bs['sortCode'] ?? '')) ?>"></label>
+              <label><span>Default VAT Rate (%)</span><input type="number" name="vat_rate" min="0" max="50" step="0.1" value="<?= silabs_esc((string) ($bs['vatRate'] ?? 7.5)) ?>"></label>
+              <label><span>Business Address</span><input type="text" name="address" maxlength="180" value="<?= silabs_esc((string) ($bs['address'] ?? '')) ?>"></label>
+            </div>
+            <label><span>Default Payment Instruction</span><textarea name="payment_note" rows="2" maxlength="240"><?= silabs_esc((string) ($bs['paymentNote'] ?? '')) ?></textarea></label>
+            <div><button type="submit" class="portal-btn portal-btn-light">Save Company &amp; Bank Details</button></div>
+          </form>
+        </div>
+      <?php endif; ?>
+    </section>
+    <?php
+}
+
+function silabs_render_workspace_standards_panel(): void
+{
+    $report = silabs_check_workspace_standards();
+    ?>
+    <section class="portal-panel">
+      <div class="panel-head">
+        <h2>Workspace Uniformity Standards</h2>
+        <span>Standard v<?= silabs_esc((string) ($report['standardVersion'] ?? '1.0.0')) ?> · <?= (int) ($report['compliantCount'] ?? 0) ?>/<?= (int) ($report['totalWorkspaces'] ?? 8) ?> compliant</span>
+      </div>
+      <p class="notice-meta" style="margin:0 0 12px;">Every Director workspace under <code>/portal/workspaces/&lt;role&gt;/</code> follows <code>WORKSPACE_STANDARD.md</code>. Run <code>npm run check:workspaces</code> locally to verify before publishing.</p>
+      <div class="table-wrap">
+        <table class="portal-table">
+          <thead><tr><th>Role / Folder</th><th>Owner</th><th>Build Status</th><th>Uniformity</th><th>Notes / Issues</th><th>Open</th></tr></thead>
+          <tbody>
+            <?php foreach (($report['workspaces'] ?? []) as $ws): ?>
+              <tr>
+                <td><strong><?= silabs_esc((string) ($ws['short'] ?? $ws['id'])) ?></strong><span class="customer-subline">/portal/workspaces/<?= silabs_esc((string) ($ws['id'] ?? '')) ?>/</span></td>
+                <td><?= silabs_esc((string) ($ws['owner'] ?? '—')) ?></td>
+                <td><span class="event-pill"><?= silabs_esc(strtoupper((string) ($ws['status'] ?? 'building'))) ?><?= !empty($ws['standardVersion']) ? ' · v' . silabs_esc((string) $ws['standardVersion']) : '' ?></span></td>
+                <td><span class="share-status-text <?= !empty($ws['compliant']) ? 'is-active-state' : 'is-paused-state' ?>"><?= !empty($ws['compliant']) ? 'Aligned (' . (int) ($ws['passedCount'] ?? 0) . ' ok)' : 'Drift (' . (int) ($ws['issueCount'] ?? 0) . ')' ?></span></td>
+                <td>
+                  <?php if (!empty($ws['compliant'])): ?>
+                    <span class="notice-meta">Matches shared design, login &amp; security rules.</span>
+                  <?php else: ?>
+                    <?php foreach (($ws['issues'] ?? []) as $iss): ?>
+                      <div class="notice-meta"><?= silabs_esc((string) ($iss['code'] ?? 'ISSUE')) ?>: <?= silabs_esc((string) ($iss['message'] ?? '')) ?></div>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </td>
+                <td><a class="portal-btn portal-btn-light portal-btn-sm" href="/portal/workspaces/<?= silabs_esc((string) ($ws['id'] ?? '')) ?>/">Open ↗</a></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <?php
 }
 ?>
 <!doctype html>
@@ -1318,20 +1807,23 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261214-2">
-  <title>Silabs Workspace | Silabs And Co Technologies Ltd</title>
+  <link rel="stylesheet" href="/portal/portal.css?v=20261223-1">
+  <title><?= $isLockedWs ? silabs_esc((SILABS_WORKSPACE_ROLES[$lockedWorkspace]['short'] ?? strtoupper($lockedWorkspace)) . ' Workspace | Silabs Workspace') : 'Silabs Workspace | Silabs And Co Technologies Ltd' ?></title>
 </head>
 <body>
   <header class="portal-header">
     <div class="portal-container portal-header-inner">
-      <a class="portal-brand" href="/">
+      <a class="portal-brand" href="<?= $isLockedWs ? '/portal/index.php' : '/' ?>">
         <img src="/assets/silabs-official.webp" alt="Silabs And Co Technologies Ltd" width="38" height="38">
-        <span><strong>Silabs Workspace</strong><small>silabs.com.ng · Operations, Analytics &amp; Team Access</small></span>
+        <span><strong><?= $isLockedWs ? silabs_esc((SILABS_WORKSPACE_ROLES[$lockedWorkspace]['short'] ?? strtoupper($lockedWorkspace)) . ' Workspace') : 'Silabs Workspace' ?></strong><small>silabs.com.ng · Operations, Analytics &amp; Team Access</small></span>
       </a>
       <div class="portal-header-actions">
         <?php if ($currentUser !== null): ?>
           <?php $wsBadgeShort = SILABS_WORKSPACE_ROLES[$currentUser['workspaceRole'] ?? 'general']['short'] ?? 'Team'; ?>
           <span class="user-badge"><?= silabs_esc($currentUser['displayName']) ?> · <?= silabs_esc($wsBadgeShort) ?> (<?= silabs_esc(strtoupper($currentUser['role'])) ?>)</span>
+        <?php endif; ?>
+        <?php if ($isLockedWs): ?>
+          <a class="portal-btn portal-btn-ghost" href="/portal/index.php">← Main Hub</a>
         <?php endif; ?>
         <a class="portal-btn portal-btn-ghost" href="/">← Public site</a>
         <?php if ($currentUser !== null): ?>
@@ -1678,6 +2170,9 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
                     <tr data-cus-row data-status="<?= silabs_esc($cSt) ?>" data-product="<?= silabs_esc((string) ($c['product'] ?? '')) ?>" data-search="<?= silabs_esc($cSearch) ?>">
                       <td>
                         <strong><?= silabs_esc((string) ($c['name'] ?? '')) ?></strong>
+                        <?php if (in_array((string) ($c['source'] ?? ''), ['website_whatsapp', 'website_email'], true)): ?>
+                          <span class="customer-subline">Website enquiry · <?= ($c['source'] ?? '') === 'website_whatsapp' ? 'WhatsApp' : 'Email' ?></span>
+                        <?php endif; ?>
                         <?php if ((string) ($c['notes'] ?? '') !== ''): ?>
                           <span class="customer-subline"><?= silabs_esc((string) $c['notes']) ?></span>
                         <?php endif; ?>
@@ -1713,6 +2208,15 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
                                 <?php endforeach; ?>
                               </select>
                               <button class="portal-btn portal-btn-light portal-btn-sm" type="submit">Save</button>
+                            </form>
+                            <?php if ($hasFinanceAccess): ?>
+                              <a class="portal-btn portal-btn-light portal-btn-sm" href="/portal/index.php?tab=finance&amp;quote_customer=<?= urlencode((string) ($c['id'] ?? '')) ?>#php-branded-docs">Quote →</a>
+                            <?php endif; ?>
+                            <form method="post" class="inline-form">
+                              <input type="hidden" name="csrf_token" value="<?= silabs_esc((string) $_SESSION['csrf_token']) ?>">
+                              <input type="hidden" name="action" value="cus_handoff_project">
+                              <input type="hidden" name="item_id" value="<?= silabs_esc((string) ($c['id'] ?? '')) ?>">
+                              <button class="portal-btn portal-btn-light portal-btn-sm" type="submit">Start Project →</button>
                             </form>
                             <a class="portal-btn portal-btn-light portal-btn-sm" href="/portal/index.php?tab=requests&amp;customer=<?= urlencode((string) ($c['name'] ?? '')) ?>">Request →</a>
                             <form method="post" class="inline-form">
@@ -2289,13 +2793,37 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
           <?php endif; ?>
         </div>
 
-        <?php if (count($allowedWorkspaces) > 1): ?>
+        <?php if ($isLockedWs): ?>
+          <div class="ws-standalone-banner">
+            <div>
+              <strong>Autonomous Folder: /portal/workspaces/<?= silabs_esc($lockedWorkspace) ?>/</strong>
+              <span>Connected to the shared Silabs Workspace login, hub, and backend APIs.</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="portal-btn portal-btn-light portal-btn-sm" href="/portal/index.php?tab=overview">← Main Hub</a>
+              <a class="portal-btn portal-btn-light portal-btn-sm" href="/portal/index.php?tab=customers">Customers</a>
+              <a class="portal-btn portal-btn-light portal-btn-sm" href="/portal/index.php?tab=requests">Role Requests</a>
+            </div>
+          </div>
+        <?php elseif (count($allowedWorkspaces) > 1): ?>
           <nav class="role-switcher" aria-label="Switch role workspace">
             <?php foreach ($allowedWorkspaces as $wsKey): ?>
               <?php $shortName = SILABS_WORKSPACE_ROLES[$wsKey]['short'] ?? strtoupper($wsKey); ?>
               <a class="role-switch-btn <?= $activeRoleWs === $wsKey ? 'is-active' : '' ?>" href="/portal/index.php?tab=workspace&amp;ws=<?= silabs_esc($wsKey) ?>"><?= silabs_esc($shortName) ?></a>
             <?php endforeach; ?>
           </nav>
+          <section class="portal-panel">
+            <div class="panel-head"><h2>Autonomous Executive Workspace Folders</h2><span>Shared login · Direct bookmarkable URLs</span></div>
+            <div class="ws-folder-grid">
+              <?php foreach ($allowedWorkspaces as $wsKey): ?>
+                <?php $fMeta = SILABS_WORKSPACE_ROLES[$wsKey] ?? ['short' => strtoupper($wsKey), 'summary' => '']; ?>
+                <a class="ws-folder-card" href="/portal/workspaces/<?= silabs_esc($wsKey) ?>/">
+                  <strong><?= silabs_esc($fMeta['short']) ?></strong>
+                  <small>/portal/workspaces/<?= silabs_esc($wsKey) ?>/</small>
+                </a>
+              <?php endforeach; ?>
+            </div>
+          </section>
         <?php endif; ?>
 
         <?php if ($activeRoleWs === 'admin' && $currentUser['role'] === 'admin'): ?>
@@ -2352,6 +2880,7 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
               </div>
             <?php endif; ?>
           </section>
+          <?php silabs_render_workspace_standards_panel(); ?>
 
         <?php elseif ($activeRoleWs === 'ceo'): ?>
           <section class="portal-kpis">
@@ -2423,6 +2952,7 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
               <?php endforeach; ?>
             </div>
           </section>
+          <?php silabs_render_workspace_standards_panel(); ?>
 
         <?php elseif ($activeRoleWs === 'cfo'): ?>
           <?php silabs_render_financial_management($workspaceData, $canEditCurrentWs, false, (string) $_SESSION['csrf_token']); ?>
@@ -2940,6 +3470,7 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
       <?php endif; ?>
     <?php endif; ?>
   </main>
+  <div id="print-doc-overlay" class="print-overlay hidden" role="dialog" aria-modal="true" aria-label="Printable document preview"></div>
   <script src="/portal/finance-charts.js?v=20261214-1"></script>
   <script>
     (function () {
@@ -3246,6 +3777,190 @@ function silabs_render_financial_management(array $workspaceData, bool $canEdit,
       }
       if (reqRoleSel) { reqRoleSel.addEventListener("change", applyRequestFilters); }
       if (reqSearchIn) { reqSearchIn.addEventListener("input", applyRequestFilters); }
+
+      var docItemsWrap = document.getElementById("php-doc-items");
+      var docAddBtn = document.getElementById("php-doc-add-row");
+      var docVatChk = document.getElementById("php-doc-vat");
+      var docTotalsEl = document.getElementById("php-doc-totals");
+      var docCusPicker = document.getElementById("php-doc-cus-picker");
+      function recalcDocTotals() {
+        if (!docItemsWrap || !docTotalsEl) { return; }
+        var sub = 0;
+        docItemsWrap.querySelectorAll(".doc-line-row").forEach(function (row) {
+          var qIn = row.querySelector(".doc-qty");
+          var pIn = row.querySelector(".doc-price");
+          var q = Math.max(0, Number(qIn ? qIn.value : 0));
+          var p = Math.max(0, Number(pIn ? pIn.value : 0));
+          sub += q * p;
+        });
+        sub = Math.round(sub);
+        var rate = docVatChk && docVatChk.checked ? Number(docTotalsEl.getAttribute("data-vat-rate") || 7.5) : 0;
+        var vat = Math.round(sub * (rate / 100));
+        docTotalsEl.textContent = "Subtotal: ₦" + sub.toLocaleString() + " · VAT (" + rate + "%): ₦" + vat.toLocaleString() + " · Total: ₦" + (sub + vat).toLocaleString();
+      }
+      if (docItemsWrap) {
+        docItemsWrap.addEventListener("input", recalcDocTotals);
+        docItemsWrap.addEventListener("click", function (ev) {
+          var target = ev.target;
+          if (target && target.classList && target.classList.contains("doc-rm-row")) {
+            var rows = docItemsWrap.querySelectorAll(".doc-line-row");
+            if (rows.length > 1) { target.closest(".doc-line-row").remove(); recalcDocTotals(); }
+          }
+        });
+        recalcDocTotals();
+      }
+      if (docVatChk) { docVatChk.addEventListener("change", recalcDocTotals); }
+      if (docAddBtn && docItemsWrap) {
+        docAddBtn.addEventListener("click", function () {
+          var row = document.createElement("div");
+          row.className = "doc-line-row";
+          var desc = document.createElement("input");
+          desc.type = "text"; desc.name = "item_desc[]"; desc.maxLength = 140; desc.placeholder = "Line item description"; desc.required = true;
+          var qty = document.createElement("input");
+          qty.type = "number"; qty.name = "item_qty[]"; qty.min = "0.01"; qty.step = "0.01"; qty.value = "1"; qty.className = "doc-qty";
+          var price = document.createElement("input");
+          price.type = "number"; price.name = "item_price[]"; price.min = "1"; price.placeholder = "Unit Price (₦)"; price.className = "doc-price"; price.required = true;
+          var rm = document.createElement("button");
+          rm.type = "button"; rm.className = "portal-btn portal-btn-danger portal-btn-sm doc-rm-row"; rm.textContent = "×";
+          row.appendChild(desc); row.appendChild(qty); row.appendChild(price); row.appendChild(rm);
+          docItemsWrap.appendChild(row);
+        });
+      }
+      if (docCusPicker) {
+        docCusPicker.addEventListener("change", function () {
+          var opt = docCusPicker.options[docCusPicker.selectedIndex];
+          if (!opt || !opt.value) { return; }
+          var idIn = document.getElementById("php-doc-cus-id");
+          var nIn = document.getElementById("php-doc-cus-name");
+          var cIn = document.getElementById("php-doc-cus-contact");
+          var eIn = document.getElementById("php-doc-cus-email");
+          var pIn = document.getElementById("php-doc-cus-phone");
+          if (idIn) { idIn.value = opt.value; }
+          if (nIn) { nIn.value = opt.getAttribute("data-name") || ""; }
+          if (cIn) { cIn.value = opt.getAttribute("data-contact") || ""; }
+          if (eIn) { eIn.value = opt.getAttribute("data-email") || ""; }
+          if (pIn) { pIn.value = opt.getAttribute("data-phone") || ""; }
+          var firstRow = docItemsWrap ? docItemsWrap.querySelector(".doc-line-row") : null;
+          if (firstRow) {
+            var dIn = firstRow.querySelector("input[name='item_desc[]']");
+            var prIn = firstRow.querySelector(".doc-price");
+            var valNum = Number(opt.getAttribute("data-value") || 0);
+            if (dIn && !dIn.value) { dIn.value = opt.getAttribute("data-product") || ""; }
+            if (prIn && !prIn.value && valNum > 0) { prIn.value = String(valNum); }
+            recalcDocTotals();
+          }
+        });
+      }
+
+      var docsPayloadEl = document.getElementById("php-docs-payload");
+      var printOverlay = document.getElementById("print-doc-overlay");
+      function openPhpPrintPreview(docId) {
+        if (!docsPayloadEl || !printOverlay) { return; }
+        var data = {};
+        try { data = JSON.parse(docsPayloadEl.textContent || "{}"); } catch (e) { return; }
+        var doc = (data.documents || []).find(function (d) { return d.id === docId; });
+        if (!doc) { return; }
+        var bs = data.billingSettings || {};
+        while (printOverlay.firstChild) { printOverlay.removeChild(printOverlay.firstChild); }
+        function el(tag, cls, txt) {
+          var node = document.createElement(tag);
+          if (cls) { node.className = cls; }
+          if (txt !== undefined && txt !== null) { node.textContent = String(txt); }
+          return node;
+        }
+        var toolbar = el("div", "print-toolbar");
+        var tTitle = el("strong", "", (doc.docNumber || "") + " · " + String(doc.type || "quote").toUpperCase());
+        var tBtns = el("div", "print-toolbar-actions");
+        var printBtn = el("button", "portal-btn portal-btn-primary portal-btn-sm", "Print / Save PDF");
+        printBtn.type = "button";
+        printBtn.addEventListener("click", function () { window.print(); });
+        var closeBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Close");
+        closeBtn.type = "button";
+        closeBtn.addEventListener("click", function () { printOverlay.classList.add("hidden"); });
+        tBtns.appendChild(printBtn); tBtns.appendChild(closeBtn);
+        toolbar.appendChild(tTitle); toolbar.appendChild(tBtns);
+
+        var sheet = el("article", "print-sheet");
+        var head = el("div", "ps-head");
+        var brand = el("div", "ps-brand");
+        var logo = document.createElement("img");
+        logo.src = "/assets/silabs-official.webp"; logo.alt = bs.companyName || "Silabs"; logo.width = 48; logo.height = 48;
+        var bText = el("div", "");
+        bText.appendChild(el("h2", "", bs.companyName || "Silabs And Co Technologies Ltd"));
+        bText.appendChild(el("p", "ps-muted", [bs.tagline, bs.address].filter(Boolean).join(" · ")));
+        bText.appendChild(el("p", "ps-muted", [bs.email, bs.phone, bs.domain].filter(Boolean).join(" · ")));
+        if (bs.tin) { bText.appendChild(el("p", "ps-muted", "TIN: " + bs.tin)); }
+        brand.appendChild(logo); brand.appendChild(bText);
+
+        var meta = el("div", "ps-meta");
+        meta.appendChild(el("span", "ps-doc-type", String(doc.type || "quote").toUpperCase()));
+        meta.appendChild(el("strong", "ps-doc-num", doc.docNumber || ""));
+        meta.appendChild(el("div", "ps-muted", "Issued: " + (doc.issueDate || "")));
+        meta.appendChild(el("div", "ps-muted", (doc.type === "receipt" ? "Paid: " : "Due / Valid: ") + (doc.dueDate || "")));
+        meta.appendChild(el("div", "ps-status", "Status: " + (doc.status || "Draft")));
+        head.appendChild(brand); head.appendChild(meta);
+
+        var bill = el("div", "ps-bill");
+        bill.appendChild(el("div", "ps-label", doc.type === "receipt" ? "RECEIVED FROM" : "PREPARED FOR"));
+        bill.appendChild(el("strong", "", doc.customerName || ""));
+        if (doc.customerContact) { bill.appendChild(el("div", "", doc.customerContact)); }
+        var cBits = [doc.customerEmail, doc.customerPhone].filter(Boolean).join(" · ");
+        if (cBits) { bill.appendChild(el("div", "ps-muted", cBits)); }
+
+        var tbl = el("table", "ps-table");
+        var thead = document.createElement("thead");
+        var htr = document.createElement("tr");
+        ["Description", "Qty", "Unit Price (₦)", "Amount (₦)"].forEach(function (h, i) {
+          htr.appendChild(el("th", i > 0 ? "text-right" : "", h));
+        });
+        thead.appendChild(htr); tbl.appendChild(thead);
+        var tbody = document.createElement("tbody");
+        (doc.items || []).forEach(function (it) {
+          var tr = document.createElement("tr");
+          var lineAmt = Math.round(Number(it.qty || 1) * Number(it.unitPrice || 0));
+          tr.appendChild(el("td", "", it.description || ""));
+          tr.appendChild(el("td", "text-right", String(it.qty || 1)));
+          tr.appendChild(el("td", "text-right", "₦" + Number(it.unitPrice || 0).toLocaleString()));
+          tr.appendChild(el("td", "text-right", "₦" + lineAmt.toLocaleString()));
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+
+        var totals = el("div", "ps-totals");
+        var r1 = el("div", "ps-total-row"); r1.appendChild(el("span", "", "Subtotal")); r1.appendChild(el("strong", "", "₦" + Number(doc.subtotal || 0).toLocaleString()));
+        var r2 = el("div", "ps-total-row"); r2.appendChild(el("span", "", doc.vatEnabled ? ("VAT (" + (doc.vatRate || 7.5) + "%)") : "VAT (Exempt)")); r2.appendChild(el("strong", "", "₦" + Number(doc.vatAmount || 0).toLocaleString()));
+        var r3 = el("div", "ps-total-row ps-grand"); r3.appendChild(el("span", "", doc.type === "receipt" ? "Amount Paid" : "Total Due")); r3.appendChild(el("strong", "", "₦" + Number(doc.total || 0).toLocaleString()));
+        totals.appendChild(r1); totals.appendChild(r2); totals.appendChild(r3);
+
+        sheet.appendChild(head); sheet.appendChild(bill); sheet.appendChild(tbl); sheet.appendChild(totals);
+
+        if (doc.type !== "receipt" && (bs.bankName || bs.accountNumber)) {
+          var bank = el("div", "ps-bank");
+          bank.appendChild(el("div", "ps-label", "BANK TRANSFER DETAILS"));
+          if (bs.bankName) { bank.appendChild(el("div", "", "Bank: " + bs.bankName)); }
+          if (bs.accountName) { bank.appendChild(el("div", "", "Account Name: " + bs.accountName)); }
+          if (bs.accountNumber) { bank.appendChild(el("div", "", "Account Number: " + bs.accountNumber)); }
+          if (bs.sortCode) { bank.appendChild(el("div", "", "Sort Code / SWIFT: " + bs.sortCode)); }
+          if (bs.paymentNote) { bank.appendChild(el("p", "ps-muted", bs.paymentNote)); }
+          sheet.appendChild(bank);
+        }
+        if (doc.notes) {
+          var nBox = el("div", "ps-notes");
+          nBox.appendChild(el("div", "ps-label", "NOTES & TERMS"));
+          nBox.appendChild(el("p", "", doc.notes));
+          sheet.appendChild(nBox);
+        }
+        sheet.appendChild(el("footer", "ps-footer", "Generated from Silabs Workspace · " + (bs.domain || "https://silabs.com.ng")));
+
+        printOverlay.appendChild(toolbar);
+        printOverlay.appendChild(sheet);
+        printOverlay.classList.remove("hidden");
+      }
+      document.querySelectorAll("[data-print-doc-id]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          openPhpPrintPreview(btn.getAttribute("data-print-doc-id") || "");
+        });
+      });
     }());
   </script>
 </body>

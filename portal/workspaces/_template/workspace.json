@@ -1,0 +1,26 @@
+{
+  "id": "{{ROLE}}",
+  "shortTitle": "{{SHORT}}",
+  "title": "{{TITLE}}",
+  "owner": "{{OWNER}}",
+  "standardVersion": "1.0.0",
+  "status": "building",
+  "primaryDataSection": "{{PRIMARY_SECTION}}",
+  "sharedModules": [
+    "overview",
+    "customers",
+    "requests",
+    "notices"
+  ],
+  "kpis": [
+    { "label": "Primary Metric", "source": "{{PRIMARY_SECTION}}" },
+    { "label": "Open Requests", "source": "requests" },
+    { "label": "Active Notices", "source": "notices" },
+    { "label": "Shared Hub", "source": "overview" }
+  ],
+  "quickActions": [
+    { "label": "Main Hub", "href": "/portal/" },
+    { "label": "Customers", "href": "/portal/?tab=customers" },
+    { "label": "Role Requests", "href": "/portal/?tab=requests" }
+  ]
+}
