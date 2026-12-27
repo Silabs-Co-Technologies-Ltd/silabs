@@ -112,8 +112,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $attempts = 0;
                 $windowStart = time();
             }
+            $clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+            $ipLimited = silabs_check_rate_limit('login', $clientIp, 10, 900, false);
 
-            if ($attempts >= 10) {
+            if ($attempts >= 10 || $ipLimited) {
                 $error = 'Too many sign-in attempts. Please wait a few minutes.';
             } else {
                 $username = (string) ($_POST['username'] ?? '');
@@ -124,6 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['portal_uid'] = $authUser['id'];
                     $_SESSION['login_attempts'] = 0;
                     $currentUser = $authUser;
+                    silabs_log_audit($currentUser, 'LOGIN_SUCCESS', (string) ($currentUser['username'] ?? ''));
                     $allowedWorkspaces = silabs_allowed_workspaces_for_user($currentUser);
                     $hasFinanceAccess = ($currentUser['role'] === 'admin' || in_array(($currentUser['workspaceRole'] ?? 'general'), ['cfo', 'ceo'], true));
                     $wsRoleCur = $currentUser['workspaceRole'] ?? 'general';
@@ -138,11 +141,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $_SESSION['login_attempts'] = $attempts + 1;
                     $_SESSION['login_window_start'] = $windowStart;
+                    silabs_check_rate_limit('login', $clientIp, 10, 900, true);
+                    $safeUser = silabs_clean_text($username, 60);
+                    silabs_log_audit(['displayName' => $safeUser !== '' ? $safeUser : 'Unknown', 'workspaceRole' => 'auth'], 'LOGIN_FAILED', $safeUser !== '' ? $safeUser : 'unknown');
                     $error = 'Invalid credentials or disabled account.';
                 }
             }
         } elseif ($action === 'logout') {
             $_SESSION = [];
+            if (ini_get('session.use_cookies')) {
+                $params = session_get_cookie_params();
+                setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], (bool) $params['secure'], (bool) $params['httponly']);
+            }
             session_destroy();
             header('Location: /portal/index.php');
             exit;
@@ -155,6 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Only administrators can reset analytics counters.';
                 } else {
                     silabs_write_json(SILABS_ANALYTICS_FILE, silabs_default_analytics());
+                    silabs_log_audit($currentUser, 'ANALYTICS_RESET', 'All first-party analytics counters cleared');
                     $notice = 'Analytics counters have been reset.';
                 }
             } elseif ($action === 'notice_add') {
@@ -1807,7 +1818,7 @@ function silabs_render_workspace_standards_panel(): void
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261223-1">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261226-2">
   <title><?= $isLockedWs ? silabs_esc((SILABS_WORKSPACE_ROLES[$lockedWorkspace]['short'] ?? strtoupper($lockedWorkspace)) . ' Workspace | Silabs Workspace') : 'Silabs Workspace | Silabs And Co Technologies Ltd' ?></title>
 </head>
 <body>

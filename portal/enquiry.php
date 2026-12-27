@@ -10,6 +10,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+$clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+if (silabs_check_rate_limit('enquiry', $clientIp, 12, 600, true)) {
+    http_response_code(429);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Too many enquiries submitted recently. Please try again shortly.']);
+    exit;
+}
+
 $raw = file_get_contents('php://input');
 if (!is_string($raw) || strlen($raw) > 16384) {
     http_response_code(400);

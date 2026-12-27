@@ -65,6 +65,54 @@ const SESSION_SECRET = process.env.ANALYTICS_SESSION_SECRET && process.env.ANALY
   : crypto.randomBytes(32).toString('hex');
 
 const loginAttempts = new Map();
+const trackAttempts = new Map();
+const uploadAttempts = new Map();
+const revokedTokenIds = new Map();
+
+function pruneTimedMap(map, maxAgeMs, maxSize = 1000) {
+  const now = Date.now();
+  if (map.size > maxSize) {
+    for (const [key, val] of map.entries()) {
+      const ts = typeof val === 'number' ? val : (val && val.windowStart) || 0;
+      if (now - ts > maxAgeMs) {
+        map.delete(key);
+      }
+    }
+  }
+}
+
+function isWindowRateLimited(map, key, maxCount, windowMs) {
+  const now = Date.now();
+  pruneTimedMap(map, windowMs);
+  const entry = map.get(key);
+  if (!entry || now - entry.windowStart > windowMs) {
+    map.set(key, { count: 1, windowStart: now });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > maxCount;
+}
+
+function safeFiniteNumber(val, min, max, fallback) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, num));
+}
+
+function safePositiveInt(val, max = 1_000_000_000_000) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) {
+    return 0;
+  }
+  return Math.min(max, Math.round(num));
+}
+
+function passwordFingerprint(passwordHash) {
+  if (!passwordHash) { return ''; }
+  return crypto.createHmac('sha256', SESSION_SECRET).update(String(passwordHash)).digest('hex').slice(0, 16);
+}
 
 function ensureDataDir() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -443,12 +491,16 @@ async function authenticateUser(username, password) {
   return null;
 }
 
-function signToken(user) {
+function signToken(user, pwdHash = '') {
+  const jti = crypto.randomBytes(12).toString('hex');
+  const exp = Date.now() + 8 * 3600 * 1000;
   const payload = Buffer.from(JSON.stringify({
+    jti,
     uid: user.id,
     sub: user.username,
     role: user.role,
-    exp: Date.now() + 8 * 3600 * 1000,
+    pwdFp: pwdHash ? passwordFingerprint(pwdHash) : (user.id === 'env-admin' ? passwordFingerprint(getEnvPassword()) : ''),
+    exp,
   })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
@@ -518,18 +570,33 @@ function isSameOriginMutation(req) {
   }
   const origin = req.get('origin');
   const xrw = req.get('x-requested-with');
-  if (xrw === 'SilabsWorkspace') {
-    return true;
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const expectedHost = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim().toLowerCase();
+      return Boolean(expectedHost && originHost === expectedHost);
+    } catch {
+      return false;
+    }
   }
-  if (!origin) {
-    return true;
-  }
+  return xrw === 'SilabsWorkspace';
+}
+
+function revokeTokenString(token) {
+  if (!token || typeof token !== 'string') { return; }
+  const parts = token.split('.');
+  if (parts.length !== 2) { return; }
   try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const expectedHost = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim().toLowerCase();
-    return Boolean(expectedHost && originHost === expectedHost);
+    const parsed = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    if (parsed && typeof parsed.jti === 'string' && typeof parsed.exp === 'number') {
+      const now = Date.now();
+      for (const [k, exp] of revokedTokenIds.entries()) {
+        if (exp <= now) { revokedTokenIds.delete(k); }
+      }
+      revokedTokenIds.set(parsed.jti, parsed.exp);
+    }
   } catch {
-    return false;
+    // ignore malformed token
   }
 }
 
@@ -554,7 +621,13 @@ function verifyTokenString(token) {
     if (Date.now() > parsed.exp) {
       return null;
     }
+    if (typeof parsed.jti === 'string' && revokedTokenIds.has(parsed.jti)) {
+      return null;
+    }
     if (parsed.uid === 'env-admin' && getEnvPassword()) {
+      if (parsed.pwdFp && !constantTimeStringMatch(parsed.pwdFp, passwordFingerprint(getEnvPassword()))) {
+        return null;
+      }
       return {
         id: 'env-admin',
         username: getEnvUsername(),
@@ -567,6 +640,9 @@ function verifyTokenString(token) {
     }
     const found = readUsers().find((u) => u.id === parsed.uid && Boolean(u.active));
     if (!found) {
+      return null;
+    }
+    if (parsed.pwdFp && !constantTimeStringMatch(parsed.pwdFp, passwordFingerprint(found.passwordHash))) {
       return null;
     }
     return {
@@ -596,14 +672,7 @@ function verifyBearerUser(req) {
 }
 
 function isEnquiryRateLimited(ip) {
-  const now = Date.now();
-  const entry = enquiryAttempts.get(ip);
-  if (!entry || now - entry.windowStart > 600000) {
-    enquiryAttempts.set(ip, { count: 1, windowStart: now });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > 12;
+  return isWindowRateLimited(enquiryAttempts, ip, 12, 600000);
 }
 
 function readNotices() {
@@ -748,6 +817,7 @@ function buildDashboardPayload(data) {
 }
 
 function isRateLimited(ip) {
+  pruneTimedMap(loginAttempts, 900000);
   const now = Date.now();
   const entry = loginAttempts.get(ip);
   if (!entry || now - entry.windowStart > 900000) {
@@ -757,6 +827,7 @@ function isRateLimited(ip) {
 }
 
 function recordFailedAttempt(ip) {
+  pruneTimedMap(loginAttempts, 900000);
   const now = Date.now();
   const entry = loginAttempts.get(ip);
   if (!entry || now - entry.windowStart > 900000) {
@@ -775,10 +846,31 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '16kb' }));
 app.use(express.text({ limit: '16kb', type: 'text/plain' }));
 
+function buildCspHeader(extraScriptSrc = '') {
+  const scriptSrc = extraScriptSrc ? `'self' ${extraScriptSrc}` : `'self'`;
+  return [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: https:",
+    "connect-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self' https://wa.me mailto:",
+  ].join('; ');
+}
+
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Download-Options', 'noopen');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', buildCspHeader());
+  if (isHttpsRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
 
   if (req.path.startsWith('/assets/')) {
     res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
@@ -796,11 +888,19 @@ app.get(['/portal/workspaces/:role', '/portal/workspaces/:role/', '/portal/works
   if (!['admin', 'ceo', 'coo', 'cfo', 'ciso', 'cpo', 'cmo', 'chro'].includes(roleKey)) {
     return res.status(404).send('Workspace not found');
   }
+  const inlineHash = crypto
+    .createHash('sha256')
+    .update(`window.SILABS_STANDALONE_WORKSPACE = "${roleKey}";`)
+    .digest('base64');
+  res.setHeader('Content-Security-Policy', buildCspHeader(`'sha256-${inlineHash}'`));
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   return res.sendFile(path.join(PORTAL_DIR, 'workspaces', roleKey, 'index.html'));
 });
 
 app.post(['/portal/track.php', '/api/analytics/track'], (req, res) => {
+  if (isWindowRateLimited(trackAttempts, req.ip || 'unknown', 120, 60000)) {
+    return res.status(429).end();
+  }
   let payload = req.body;
   if (typeof payload === 'string') {
     try {
@@ -816,6 +916,13 @@ app.post(['/portal/track.php', '/api/analytics/track'], (req, res) => {
   return res.status(204).end();
 });
 
+app.use('/api/portal', (req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !isSameOriginMutation(req)) {
+    return res.status(403).json({ error: 'Cross-origin request denied.' });
+  }
+  return next();
+});
+
 app.get('/api/portal/status', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({
@@ -827,6 +934,9 @@ app.get('/api/portal/status', (_req, res) => {
 });
 
 app.post('/api/portal/setup', async (req, res) => {
+  if (!isSameOriginMutation(req)) {
+    return res.status(403).json({ error: 'Cross-origin setup request denied.' });
+  }
   if (isPortalConfigured()) {
     return res.status(409).json({ error: 'Workspace administrator is already configured.' });
   }
@@ -859,8 +969,9 @@ app.post('/api/portal/setup', async (req, res) => {
   saveUsers([newUser]);
 
   const publicUser = { ...sanitizePublicUser(newUser), envManaged: false };
-  const token = signToken(publicUser);
+  const token = signToken(publicUser, passwordHash);
   setSessionCookie(req, res, token);
+  logAudit(publicUser, 'ADMIN_SETUP', username);
   return res.status(201).json({
     token,
     user: publicUser,
@@ -868,6 +979,9 @@ app.post('/api/portal/setup', async (req, res) => {
 });
 
 app.post('/api/portal/login', async (req, res) => {
+  if (!isSameOriginMutation(req)) {
+    return res.status(403).json({ error: 'Cross-origin sign-in request denied.' });
+  }
   const ip = req.ip || 'unknown';
   if (isRateLimited(ip)) {
     return res.status(429).json({ error: 'Too many sign-in attempts. Please wait a few minutes.' });
@@ -881,12 +995,15 @@ app.post('/api/portal/login', async (req, res) => {
   const user = await authenticateUser(username, password);
   if (!user) {
     recordFailedAttempt(ip);
+    logAudit({ displayName: username || 'Unknown', workspaceRole: 'auth' }, 'LOGIN_FAILED', username || 'unknown');
     return res.status(401).json({ error: 'Invalid credentials or disabled account.' });
   }
 
   loginAttempts.delete(ip);
-  const token = signToken(user);
+  const stored = !user.envManaged ? readUsers().find((u) => u.id === user.id) : null;
+  const token = signToken(user, stored ? stored.passwordHash : '');
   setSessionCookie(req, res, token);
+  logAudit(user, 'LOGIN_SUCCESS', user.username);
   return res.json({
     token,
     user,
@@ -903,6 +1020,17 @@ app.get('/api/portal/session', (req, res) => {
 });
 
 app.post('/api/portal/logout', (req, res) => {
+  if (!isSameOriginMutation(req)) {
+    return res.status(403).json({ error: 'Cross-origin request denied.' });
+  }
+  const header = req.get('authorization') || '';
+  if (header.startsWith('Bearer ')) {
+    revokeTokenString(header.slice(7).trim());
+  }
+  const cookies = parseCookieHeader(req.get('cookie') || '');
+  if (cookies[SESSION_COOKIE_NAME]) {
+    revokeTokenString(cookies[SESSION_COOKIE_NAME]);
+  }
   clearSessionCookie(req, res);
   return res.json({ ok: true });
 });
@@ -926,6 +1054,7 @@ app.post('/api/portal/analytics/reset', (req, res) => {
     return res.status(403).json({ error: 'Administrator permission required.' });
   }
   writeJsonFile('analytics.json', defaultAnalytics());
+  logAudit(user, 'ANALYTICS_RESET', 'All first-party analytics counters cleared');
   return res.json({ ok: true });
 });
 
@@ -962,6 +1091,7 @@ app.post('/api/portal/notices', (req, res) => {
     createdAt: new Date().toISOString(),
   });
   saveNotices(notices);
+  logAudit(user, 'NOTICE_ADD', `${title} (${category})`);
   return res.status(201).json({ ok: true });
 });
 
@@ -974,8 +1104,10 @@ app.delete('/api/portal/notices/:id', (req, res) => {
     return res.status(403).json({ error: 'Editor or Administrator permission required.' });
   }
   const targetId = cleanText(req.params.id, 40);
-  const nextNotices = readNotices().filter((n) => n.id !== targetId);
-  saveNotices(nextNotices);
+  const prev = readNotices();
+  const found = prev.find((n) => n.id === targetId);
+  saveNotices(prev.filter((n) => n.id !== targetId));
+  logAudit(user, 'NOTICE_DELETE', (found && found.title) || targetId);
   return res.json({ ok: true });
 });
 
@@ -1122,6 +1254,7 @@ app.delete('/api/portal/users/:id', (req, res) => {
   }
 
   saveUsers(users.filter((u) => u.id !== targetId));
+  logAudit(currentUser, 'USER_DELETE', target.username || targetId);
   return res.json({ ok: true });
 });
 
@@ -1171,6 +1304,9 @@ app.post(
     }
     if (currentUser.role !== 'admin') {
       return res.status(403).json({ error: 'Administrator permission required.' });
+    }
+    if (isWindowRateLimited(uploadAttempts, req.ip || 'unknown', 20, 600000)) {
+      return res.status(429).json({ error: 'Too many APK uploads recently. Please wait a few minutes.' });
     }
 
     const rawAppId = cleanText(String(req.get('x-app-id') || '').toLowerCase(), 40);
@@ -1265,6 +1401,7 @@ app.post(
     }
 
     saveApksMetadata(apks);
+    logAudit(currentUser, 'APK_UPLOAD', `${appId} v${version}`);
 
     return res.status(201).json({
       app: apks[appId],
@@ -1893,20 +2030,34 @@ app.patch('/api/portal/workspace/:section/:id', (req, res) => {
     return res.status(404).json({ error: 'Record not found.' });
   }
 
+  const WORKSPACE_STATUS_ALLOW = {
+    finance: ['Pending', 'Approved', 'Paid'],
+    projects: ['Planning', 'Active', 'Review', 'Completed'],
+    hr: ['Active', 'Onboarding', 'On Leave', 'Remote'],
+    operations: ['Open', 'In Progress', 'Blocked', 'Done'],
+    security: ['Open', 'Mitigated', 'Closed'],
+    executive: ['Planning', 'Active', 'Completed'],
+  };
   const item = { ...list[idx] };
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  if (typeof body.status === 'string') {
-    item.status = cleanText(body.status, 30);
+  if (typeof body.status === 'string' && WORKSPACE_STATUS_ALLOW[section]) {
+    if (!WORKSPACE_STATUS_ALLOW[section].includes(body.status)) {
+      return res.status(400).json({ error: 'Invalid status value for this workspace section.' });
+    }
+    item.status = body.status;
   }
-  if (typeof body.stage === 'string') {
-    item.stage = cleanText(body.stage, 30);
+  if (section === 'marketing' && typeof body.stage === 'string') {
+    if (!['Discovery', 'Proposal', 'Negotiation', 'Won', 'Lost'].includes(body.stage)) {
+      return res.status(400).json({ error: 'Invalid pipeline stage.' });
+    }
+    item.stage = body.stage;
   }
-  if (body.progress !== undefined) {
-    item.progress = Math.min(100, Math.max(0, Math.round(Number(body.progress || 0))));
+  if (section === 'projects' && body.progress !== undefined) {
+    item.progress = Math.round(safeFiniteNumber(body.progress, 0, 100, item.progress || 0));
   }
   if (section === 'budgets') {
     if (body.allocated !== undefined) {
-      const nextAlloc = Math.max(0, Math.round(Number(body.allocated || 0)));
+      const nextAlloc = safePositiveInt(body.allocated);
       if (nextAlloc <= 0) {
         return res.status(400).json({ error: 'Budget limit must be greater than zero.' });
       }
@@ -2584,13 +2735,13 @@ function computeDocumentTotals(rawItems, vatEnabled, vatRate) {
     .slice(0, 30)
     .map((it) => {
       const description = cleanText(it?.description, 140);
-      const qty = Math.max(0.01, Math.min(10000, Number(it?.qty || 1)));
-      const unitPrice = Math.max(0, Math.round(Number(it?.unitPrice || 0)));
+      const qty = safeFiniteNumber(it?.qty, 0.01, 10000, 1);
+      const unitPrice = safePositiveInt(it?.unitPrice);
       return { description, qty: Math.round(qty * 100) / 100, unitPrice };
     })
     .filter((it) => it.description.length > 0 && it.unitPrice > 0);
   const subtotal = Math.round(items.reduce((acc, it) => acc + it.qty * it.unitPrice, 0));
-  const rate = vatEnabled ? Math.max(0, Math.min(50, Number(vatRate || 7.5))) : 0;
+  const rate = vatEnabled ? safeFiniteNumber(vatRate, 0, 50, 7.5) : 0;
   const vatAmount = vatEnabled ? Math.round(subtotal * (rate / 100)) : 0;
   return { items, subtotal, vatAmount, total: subtotal + vatAmount, vatRate: rate };
 }
@@ -2627,7 +2778,7 @@ app.put('/api/portal/billing-settings', (req, res) => {
     accountNumber: cleanText(body.accountNumber, 30),
     sortCode: cleanText(body.sortCode, 30),
     tin: cleanText(body.tin, 40),
-    vatRate: Math.max(0, Math.min(50, Number(body.vatRate !== undefined ? body.vatRate : prev.vatRate))),
+    vatRate: safeFiniteNumber(body.vatRate !== undefined ? body.vatRate : prev.vatRate, 0, 50, Number(prev.vatRate) || 7.5),
     paymentNote: cleanMultiline(body.paymentNote, 240),
   };
   ws.billingSettings = next;
@@ -2838,6 +2989,13 @@ app.get('/api/portal/workspace-standards', (req, res) => {
 });
 
 app.use((req, res, next) => {
+  let decodedPath = req.path || '';
+  try {
+    decodedPath = decodeURIComponent(decodedPath);
+  } catch {
+    return res.status(400).send('Bad request');
+  }
+  const lowerPath = decodedPath.toLowerCase();
   const blockedPrefixes = [
     '/node_modules',
     '/tests',
@@ -2846,23 +3004,32 @@ app.use((req, res, next) => {
     '/portal/src',
     '/portal/workspaces/_template',
     '/portal/workspaces/workspace-standard.json',
-    '/portal/workspaces/WORKSPACE_STANDARD.md',
+    '/portal/workspaces/workspace_standard.md',
     '/portal/workspaces/check-workspaces.mjs',
     '/database',
     '/server.js',
     '/package.json',
     '/package-lock.json',
     '/tsconfig.json',
+    '/vercel.json',
+    '/vite.config.ts',
     '/bun.lock',
+    '/readme.md',
+    '/business_audit.md',
+    '/repo_description.txt',
     '/.env',
     '/.htaccess',
+    '/.git',
+    '/.github',
+    '/.aistudio',
   ];
-  const isInternalWorkspaceFile = req.path.startsWith('/portal/workspaces/')
-    && (req.path.endsWith('/workspace.json') || req.path.endsWith('.md') || req.path.endsWith('.mjs'));
+  const isInternalWorkspaceFile = lowerPath.startsWith('/portal/workspaces/')
+    && (lowerPath.endsWith('/workspace.json') || lowerPath.endsWith('.md') || lowerPath.endsWith('.mjs'));
+  const hasBlockedExt = ['.php', '.sql', '.tmp', '.bak', '.log', '.env'].some((ext) => lowerPath.endsWith(ext));
   if (
-    req.path.endsWith('.php') ||
+    hasBlockedExt ||
     isInternalWorkspaceFile ||
-    blockedPrefixes.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))
+    blockedPrefixes.some((prefix) => lowerPath === prefix || lowerPath.startsWith(`${prefix}/`))
   ) {
     return res.status(404).send('Not found');
   }

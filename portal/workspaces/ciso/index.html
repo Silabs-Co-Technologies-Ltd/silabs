@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/portal/portal.css?v=20261223-1">
+  <link rel="stylesheet" href="/portal/portal.css?v=20261226-2">
   <title>Security & Compliance Workspace | Silabs Workspace</title>
 </head>
 <body>
@@ -47,7 +47,14 @@
           </label>
           <label>
             <span>Password</span>
-            <input id="auth-password" type="password" required autocomplete="current-password" placeholder="Enter password">
+            <div class="pw-field-wrap">
+              <input id="auth-password" type="password" required autocomplete="current-password" placeholder="Enter password">
+              <button class="pw-toggle-btn" type="button" data-toggle-pw="auth-password" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+            <div id="setup-pw-strength" class="pw-strength hidden" aria-live="polite">
+              <div class="pw-strength-track"><div class="pw-strength-bar"></div></div>
+              <small class="pw-strength-label"></small>
+            </div>
           </label>
           <label id="confirm-wrap" class="hidden">
             <span>Confirm password</span>
@@ -342,7 +349,14 @@
               </label>
               <label>
                 <span>Temporary password</span>
-                <input id="new-user-password" type="password" required minlength="8" maxlength="128" placeholder="Minimum 8 characters">
+                <div class="pw-field-wrap">
+                  <input id="new-user-password" type="password" required minlength="8" maxlength="128" placeholder="Minimum 8 characters">
+                  <button class="pw-toggle-btn" type="button" data-toggle-pw="new-user-password" aria-label="Show password" aria-pressed="false">Show</button>
+                </div>
+                <div id="new-user-pw-strength" class="pw-strength hidden" aria-live="polite">
+                  <div class="pw-strength-track"><div class="pw-strength-bar"></div></div>
+                  <small class="pw-strength-label"></small>
+                </div>
               </label>
             </div>
             <div>
@@ -359,9 +373,20 @@
   </main>
 
   <div id="print-doc-overlay" class="print-overlay hidden" role="dialog" aria-modal="true" aria-label="Printable document preview"></div>
+  <div id="confirm-dialog-overlay" class="confirm-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <div class="confirm-card">
+      <h2 id="confirm-dialog-title">Confirm action</h2>
+      <p id="confirm-dialog-message"></p>
+      <div class="confirm-actions">
+        <button id="confirm-dialog-cancel" class="portal-btn portal-btn-light" type="button">Cancel</button>
+        <button id="confirm-dialog-ok" class="portal-btn portal-btn-danger" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+  <div id="portal-toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/portal/finance-charts.js?v=20261214-1" defer></script>
   <script>window.SILABS_STANDALONE_WORKSPACE = "ciso";</script>
-  <script src="/portal/portal.js?v=20261226-1" defer></script>
+  <script src="/portal/portal.js?v=20261226-2" defer></script>
 </body>
 </html>

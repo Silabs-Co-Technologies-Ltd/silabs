@@ -11,8 +11,8 @@
     "workspace.json"
   ],
   "sharedAssets": {
-    "css": "/portal/portal.css?v=20261223-1",
-    "portalJs": "/portal/portal.js?v=20261226-1",
+    "css": "/portal/portal.css?v=20261226-2",
+    "portalJs": "/portal/portal.js?v=20261226-2",
     "chartsJs": "/portal/finance-charts.js?v=20261214-1",
     "logo": "/assets/silabs-official.webp",
     "fonts": [
@@ -37,6 +37,8 @@
     "id=\"user-badge\"",
     "id=\"logout-btn\"",
     "id=\"print-doc-overlay\"",
+    "id=\"confirm-dialog-overlay\"",
+    "id=\"portal-toast-region\"",
     "href=\"/portal/\"",
     "href=\"/\"",
     "name=\"robots\" content=\"noindex,nofollow\""

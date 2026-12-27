@@ -80,15 +80,222 @@
     setHidden(authAlert, !msg);
   }
 
+  var toastRegion = document.getElementById("portal-toast-region");
+  var confirmOverlay = document.getElementById("confirm-dialog-overlay");
+  var confirmTitleEl = document.getElementById("confirm-dialog-title");
+  var confirmMsgEl = document.getElementById("confirm-dialog-message");
+  var confirmCancelBtn = document.getElementById("confirm-dialog-cancel");
+  var confirmOkBtn = document.getElementById("confirm-dialog-ok");
+  var confirmCallback = null;
+  var confirmLastFocus = null;
+
+  function showToast(msg, kind) {
+    if (!toastRegion || !msg) { return; }
+    var item = document.createElement("div");
+    item.className = "toast-item " + (kind === "error" ? "is-error" : "is-ok");
+    item.setAttribute("role", kind === "error" ? "alert" : "status");
+    var txt = document.createElement("span");
+    txt.textContent = String(msg);
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.setAttribute("aria-label", "Dismiss notification");
+    close.textContent = "×";
+    var timer = null;
+    function dismiss() {
+      if (timer) { window.clearTimeout(timer); timer = null; }
+      if (item.parentNode) { item.parentNode.removeChild(item); }
+    }
+    close.addEventListener("click", dismiss);
+    item.appendChild(txt);
+    item.appendChild(close);
+    while (toastRegion.children.length >= 4) {
+      toastRegion.removeChild(toastRegion.firstChild);
+    }
+    toastRegion.appendChild(item);
+    timer = window.setTimeout(dismiss, kind === "error" ? 6000 : 4000);
+  }
+
+  function closeConfirmDialog() {
+    if (!confirmOverlay) { return; }
+    confirmOverlay.classList.add("hidden");
+    confirmCallback = null;
+    if (confirmLastFocus && typeof confirmLastFocus.focus === "function") {
+      try { confirmLastFocus.focus(); } catch (e) {}
+    }
+    confirmLastFocus = null;
+  }
+
+  function openConfirmDialog(opts) {
+    var cfg = opts || {};
+    if (!confirmOverlay || !confirmTitleEl || !confirmMsgEl || !confirmOkBtn) {
+      if (typeof cfg.onConfirm === "function") { cfg.onConfirm(); }
+      return;
+    }
+    confirmLastFocus = document.activeElement;
+    confirmTitleEl.textContent = cfg.title || "Confirm action";
+    confirmMsgEl.textContent = cfg.message || "Are you sure you want to continue?";
+    confirmOkBtn.textContent = cfg.confirmLabel || "Confirm";
+    confirmOkBtn.className = "portal-btn " + (cfg.danger === false ? "portal-btn-primary" : "portal-btn-danger");
+    confirmCallback = typeof cfg.onConfirm === "function" ? cfg.onConfirm : null;
+    confirmOverlay.classList.remove("hidden");
+    if (confirmCancelBtn) { confirmCancelBtn.focus(); }
+  }
+
+  if (confirmCancelBtn) {
+    confirmCancelBtn.addEventListener("click", closeConfirmDialog);
+  }
+  if (confirmOkBtn) {
+    confirmOkBtn.addEventListener("click", function () {
+      var cb = confirmCallback;
+      closeConfirmDialog();
+      if (cb) { cb(); }
+    });
+  }
+  if (confirmOverlay) {
+    confirmOverlay.addEventListener("click", function (event) {
+      if (event.target === confirmOverlay) { closeConfirmDialog(); }
+    });
+  }
+
+  function closePrintOverlay() {
+    var overlay = document.getElementById("print-doc-overlay");
+    if (!overlay) { return; }
+    overlay.classList.add("hidden");
+    overlay.textContent = "";
+  }
+
+  (function bindOverlayShortcuts() {
+    var pOverlay = document.getElementById("print-doc-overlay");
+    if (pOverlay) {
+      pOverlay.addEventListener("click", function (event) {
+        if (event.target === pOverlay) { closePrintOverlay(); }
+      });
+    }
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") { return; }
+      if (confirmOverlay && !confirmOverlay.classList.contains("hidden")) {
+        closeConfirmDialog();
+        return;
+      }
+      var ov = document.getElementById("print-doc-overlay");
+      if (ov && !ov.classList.contains("hidden")) {
+        closePrintOverlay();
+      }
+    });
+  }());
+
+  function setButtonBusy(btn, busy, busyText) {
+    if (!btn) { return; }
+    if (busy) {
+      if (!btn.dataset.origText) { btn.dataset.origText = btn.textContent; }
+      btn.disabled = true;
+      btn.classList.add("is-busy");
+      if (busyText) { btn.textContent = busyText; }
+    } else {
+      btn.disabled = false;
+      btn.classList.remove("is-busy");
+      if (btn.dataset.origText) { btn.textContent = btn.dataset.origText; }
+    }
+  }
+
+  function renderSkeleton(container, title, subtitle) {
+    if (!container) { return; }
+    container.textContent = "";
+    var panel = document.createElement("section");
+    panel.className = "portal-panel";
+    var head = document.createElement("div");
+    head.className = "panel-head";
+    var h2 = document.createElement("h2");
+    h2.textContent = title || "Loading";
+    head.appendChild(h2);
+    if (subtitle) {
+      var sp = document.createElement("span");
+      sp.textContent = subtitle;
+      head.appendChild(sp);
+    }
+    panel.appendChild(head);
+    var stack = document.createElement("div");
+    stack.className = "skeleton-stack";
+    stack.setAttribute("aria-busy", "true");
+    ["is-lg", "is-md", "is-md", ""].forEach(function (cls) {
+      var b = document.createElement("div");
+      b.className = "skeleton-block" + (cls ? " " + cls : "");
+      stack.appendChild(b);
+    });
+    panel.appendChild(stack);
+    container.appendChild(panel);
+  }
+
+  function scorePassword(pw) {
+    var s = String(pw || "");
+    if (!s.length) { return { cls: "", pct: 0, text: "" }; }
+    var pts = 0;
+    if (s.length >= 8) { pts += 1; }
+    if (s.length >= 12) { pts += 1; }
+    if (/[a-z]/.test(s) && /[A-Z]/.test(s)) { pts += 1; }
+    if (/\d/.test(s)) { pts += 1; }
+    if (/[^A-Za-z0-9]/.test(s)) { pts += 1; }
+    if (s.length < 8 || pts <= 1) { return { cls: "is-weak", pct: 25, text: "Weak — use at least 8 characters with mixed types" }; }
+    if (pts === 2) { return { cls: "is-fair", pct: 50, text: "Fair — add uppercase, numbers, or symbols" }; }
+    if (pts === 3 || pts === 4) { return { cls: "is-good", pct: 75, text: "Good password strength" }; }
+    return { cls: "is-strong", pct: 100, text: "Strong password" };
+  }
+
+  function updatePasswordStrength(inputEl, meterEl, enabled) {
+    if (!inputEl || !meterEl) { return; }
+    if (!enabled || !inputEl.value) {
+      meterEl.classList.add("hidden");
+      meterEl.className = "pw-strength hidden";
+      return;
+    }
+    var res = scorePassword(inputEl.value);
+    meterEl.className = "pw-strength " + res.cls;
+    var bar = meterEl.querySelector(".pw-strength-bar");
+    var lbl = meterEl.querySelector(".pw-strength-label");
+    if (bar) { bar.style.width = res.pct + "%"; }
+    if (lbl) { lbl.textContent = res.text; }
+  }
+
+  document.querySelectorAll("[data-toggle-pw]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var targetId = btn.getAttribute("data-toggle-pw");
+      var inp = targetId ? document.getElementById(targetId) : null;
+      if (!inp) { return; }
+      var show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+    });
+  });
+
+  var setupPwMeter = document.getElementById("setup-pw-strength");
+  var newUserPwInput = document.getElementById("new-user-password");
+  var newUserPwMeter = document.getElementById("new-user-pw-strength");
+  if (authPassword && setupPwMeter) {
+    authPassword.addEventListener("input", function () {
+      updatePasswordStrength(authPassword, setupPwMeter, setupMode);
+    });
+  }
+  if (newUserPwInput && newUserPwMeter) {
+    newUserPwInput.addEventListener("input", function () {
+      updatePasswordStrength(newUserPwInput, newUserPwMeter, true);
+    });
+  }
+
   function showWorkspaceMessage(errorMsg, okMsg) {
     wsError.textContent = errorMsg || "";
     setHidden(wsError, !errorMsg);
     wsNotice.textContent = okMsg || "";
     setHidden(wsNotice, !okMsg);
+    if (errorMsg) { showToast(errorMsg, "error"); }
+    else if (okMsg) { showToast(okMsg, "ok"); }
   }
 
   var standaloneWs = typeof window.SILABS_STANDALONE_WORKSPACE === "string" ? window.SILABS_STANDALONE_WORKSPACE : "";
   var prefillQuoteCustomer = null;
+  var auditFilterQuery = "";
   var billingState = { documents: [], billingSettings: null, customers: [] };
   var WORKSPACE_FOLDER_META = {
     admin: { short: "Admin", title: "System Administrator", desc: "Users, APK releases, backups & audit logs" },
@@ -129,6 +336,7 @@
       authConfirm.required = true;
       setHidden(confirmWrap, false);
       authSubmit.textContent = "Create Admin & Enter Workspace →";
+      updatePasswordStrength(authPassword, setupPwMeter, true);
     } else {
       authKicker.textContent = "SILABS WORKSPACE";
       authTitle.textContent = "Sign in to Silabs Workspace";
@@ -141,6 +349,7 @@
       authConfirm.required = false;
       setHidden(confirmWrap, true);
       authSubmit.textContent = "Enter Silabs Workspace →";
+      updatePasswordStrength(authPassword, setupPwMeter, false);
     }
     if (defaultUser && !authUsername.value) {
       authUsername.value = defaultUser;
@@ -153,6 +362,23 @@
     activeTab = "overview";
     activeRoleWs = "";
     workspaceState = null;
+    prefillQuoteCustomer = null;
+    prefillRequestCustomer = "";
+    auditFilterQuery = "";
+    billingState = { documents: [], billingSettings: null, customers: [] };
+    closePrintOverlay();
+    closeConfirmDialog();
+    if (authPassword) { authPassword.value = ""; authPassword.type = "password"; }
+    if (authConfirm) { authConfirm.value = ""; }
+    if (newUserPwInput) { newUserPwInput.value = ""; newUserPwInput.type = "password"; }
+    updatePasswordStrength(authPassword, setupPwMeter, false);
+    updatePasswordStrength(newUserPwInput, newUserPwMeter, false);
+    ["panel-finance", "panel-workspace", "panel-customers", "panel-requests"].forEach(function (id) {
+      var node = document.getElementById(id);
+      if (node) { node.textContent = ""; }
+    });
+    var usersWrap = document.getElementById("users-table-wrap");
+    if (usersWrap) { usersWrap.textContent = ""; }
     setHidden(workspaceView, true);
     setHidden(logoutBtn, true);
     setHidden(userBadge, true);
@@ -589,17 +815,24 @@
             var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
             delBtn.type = "button";
             delBtn.addEventListener("click", function () {
-              apiFetch("/api/portal/product-shares/" + encodeURIComponent(p.id), {
-                method: "DELETE"
-              }).then(function (res) {
-                return res.json().then(function (json) { return { ok: res.ok, json: json }; });
-              }).then(function (result) {
-                if (!result.ok) {
-                  showWorkspaceMessage(result.json.error || "Could not delete share link.", "");
-                  return;
+              openConfirmDialog({
+                title: "Delete product share link?",
+                message: "Remove the custom shareable link for " + (p.name || "this product") + " from the workspace directory?",
+                confirmLabel: "Delete link",
+                onConfirm: function () {
+                  apiFetch("/api/portal/product-shares/" + encodeURIComponent(p.id), {
+                    method: "DELETE"
+                  }).then(function (res) {
+                    return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+                  }).then(function (result) {
+                    if (!result.ok) {
+                      showWorkspaceMessage(result.json.error || "Could not delete share link.", "");
+                      return;
+                    }
+                    showWorkspaceMessage("", "Custom product share link removed.");
+                    loadProductShares();
+                  });
                 }
-                showWorkspaceMessage("", "Custom product share link removed.");
-                loadProductShares();
               });
             });
             ctrlRow.appendChild(delBtn);
@@ -738,61 +971,35 @@
     var dirPanel = makePanel("Customer Directory", customers.length + " records");
     var toolbar = el("div", "finance-toolbar");
     var seg = el("div", "segmented-control");
-    [["all", "All"], ["Active", "Active"], ["Onboarding", "Onboarding"], ["Lead", "Leads"], ["Inactive", "Inactive"]].forEach(function (pair) {
-      var b = el("button", "segmented-btn" + (customerFilters.status === pair[0] ? " is-active" : ""), pair[1]);
-      b.type = "button";
-      b.addEventListener("click", function () {
-        customerFilters.status = pair[0];
-        renderCustomersView(container, customers);
+    var resultsHost = el("div");
+
+    function updateSegButtons() {
+      Array.prototype.forEach.call(seg.children, function (btnEl) {
+        if (btnEl.getAttribute("data-status") === customerFilters.status) {
+          btnEl.classList.add("is-active");
+        } else {
+          btnEl.classList.remove("is-active");
+        }
       });
-      seg.appendChild(b);
-    });
-    toolbar.appendChild(seg);
+    }
 
-    var filtersWrap = el("div", "finance-filters");
-    var prodFilter = el("select", "inline-select");
-    prodFilter.setAttribute("aria-label", "Filter by product");
-    var prodSet = {};
-    customers.forEach(function (c) { if (c.product) { prodSet[c.product] = true; } });
-    var prodOpts = [["all", "All Products"]].concat(Object.keys(prodSet).sort().map(function (k) { return [k, k]; }));
-    prodOpts.forEach(function (pair) {
-      var o = el("option", "", pair[1]);
-      o.value = pair[0];
-      if (customerFilters.product === pair[0]) { o.selected = true; }
-      prodFilter.appendChild(o);
-    });
-    prodFilter.addEventListener("change", function () {
-      customerFilters.product = prodFilter.value;
-      renderCustomersView(container, customers);
-    });
+    function renderCustomersTable() {
+      resultsHost.textContent = "";
+      var q = customerFilters.query.trim().toLowerCase();
+      var filtered = customers.filter(function (c) {
+        if (customerFilters.status !== "all" && c.status !== customerFilters.status) { return false; }
+        if (customerFilters.product !== "all" && c.product !== customerFilters.product) { return false; }
+        if (q) {
+          var hay = [c.name, c.contactName, c.email, c.phone, c.product, c.notes].join(" ").toLowerCase();
+          if (hay.indexOf(q) === -1) { return false; }
+        }
+        return true;
+      });
 
-    var searchIn = el("input", "finance-search-input");
-    searchIn.type = "search";
-    searchIn.placeholder = "Search customer, contact, email...";
-    searchIn.value = customerFilters.query;
-    searchIn.addEventListener("input", function () {
-      customerFilters.query = searchIn.value;
-      renderCustomersView(container, customers);
-    });
-    filtersWrap.appendChild(prodFilter);
-    filtersWrap.appendChild(searchIn);
-    toolbar.appendChild(filtersWrap);
-    dirPanel.appendChild(toolbar);
-
-    var q = customerFilters.query.trim().toLowerCase();
-    var filtered = customers.filter(function (c) {
-      if (customerFilters.status !== "all" && c.status !== customerFilters.status) { return false; }
-      if (customerFilters.product !== "all" && c.product !== customerFilters.product) { return false; }
-      if (q) {
-        var hay = [c.name, c.contactName, c.email, c.phone, c.product, c.notes].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) { return false; }
+      if (!filtered.length) {
+        resultsHost.appendChild(el("p", "portal-empty", "No customer records match the selected filters."));
+        return;
       }
-      return true;
-    });
-
-    if (!filtered.length) {
-      dirPanel.appendChild(el("p", "portal-empty", "No customer records match the selected filters."));
-    } else {
       var tWrap = el("div", "table-wrap");
       var table = el("table", "portal-table");
       var thead = el("thead");
@@ -856,6 +1063,7 @@
           var svBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Save");
           svBtn.type = "button";
           svBtn.addEventListener("click", function () {
+            setButtonBusy(svBtn, true, "Saving…");
             apiFetch("/api/portal/customers/" + encodeURIComponent(c.id), {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
@@ -869,6 +1077,8 @@
               }
               showWorkspaceMessage("", "Customer account updated.");
               loadCustomers();
+            }).finally(function () {
+              setButtonBusy(svBtn, false);
             });
           });
           var reqBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Request →");
@@ -881,6 +1091,7 @@
           projBtn.type = "button";
           projBtn.addEventListener("click", function () {
             showWorkspaceMessage("", "");
+            setButtonBusy(projBtn, true, "Starting…");
             apiFetch("/api/portal/customers/" + encodeURIComponent(c.id) + "/handoff", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -894,6 +1105,8 @@
               }
               showWorkspaceMessage("", "Project started: " + (result.json.project && result.json.project.name || c.name) + ". Customer moved to Onboarding.");
               loadCustomers();
+            }).finally(function () {
+              setButtonBusy(projBtn, false);
             });
           });
           var quoteBtn = null;
@@ -918,15 +1131,22 @@
           var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
           delBtn.type = "button";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/customers/" + encodeURIComponent(c.id), {
-              method: "DELETE"
-            }).then(function (res) {
-              if (!res.ok) {
-                showWorkspaceMessage("Could not remove customer.", "");
-                return;
+            openConfirmDialog({
+              title: "Remove customer account?",
+              message: "Delete " + (c.name || "this customer") + " from the customer directory? Linked invoices or projects are preserved.",
+              confirmLabel: "Remove customer",
+              onConfirm: function () {
+                apiFetch("/api/portal/customers/" + encodeURIComponent(c.id), {
+                  method: "DELETE"
+                }).then(function (res) {
+                  if (!res.ok) {
+                    showWorkspaceMessage("Could not remove customer.", "");
+                    return;
+                  }
+                  showWorkspaceMessage("", "Customer removed.");
+                  loadCustomers();
+                });
               }
-              showWorkspaceMessage("", "Customer removed.");
-              loadCustomers();
             });
           });
           cell.appendChild(stSel);
@@ -951,14 +1171,62 @@
       });
       table.appendChild(tbody);
       tWrap.appendChild(table);
-      dirPanel.appendChild(tWrap);
+      resultsHost.appendChild(tWrap);
     }
+
+    [["all", "All"], ["Active", "Active"], ["Onboarding", "Onboarding"], ["Lead", "Leads"], ["Inactive", "Inactive"]].forEach(function (pair) {
+      var b = el("button", "segmented-btn" + (customerFilters.status === pair[0] ? " is-active" : ""), pair[1]);
+      b.type = "button";
+      b.setAttribute("data-status", pair[0]);
+      b.addEventListener("click", function () {
+        customerFilters.status = pair[0];
+        updateSegButtons();
+        renderCustomersTable();
+      });
+      seg.appendChild(b);
+    });
+    toolbar.appendChild(seg);
+
+    var filtersWrap = el("div", "finance-filters");
+    var prodFilter = el("select", "inline-select");
+    prodFilter.setAttribute("aria-label", "Filter by product");
+    var prodSet = {};
+    customers.forEach(function (c) { if (c.product) { prodSet[c.product] = true; } });
+    var prodOpts = [["all", "All Products"]].concat(Object.keys(prodSet).sort().map(function (k) { return [k, k]; }));
+    prodOpts.forEach(function (pair) {
+      var o = el("option", "", pair[1]);
+      o.value = pair[0];
+      if (customerFilters.product === pair[0]) { o.selected = true; }
+      prodFilter.appendChild(o);
+    });
+    prodFilter.addEventListener("change", function () {
+      customerFilters.product = prodFilter.value;
+      renderCustomersTable();
+    });
+
+    var searchIn = el("input", "finance-search-input");
+    searchIn.type = "search";
+    searchIn.placeholder = "Search customer, contact, email...";
+    searchIn.value = customerFilters.query;
+    searchIn.addEventListener("input", function () {
+      customerFilters.query = searchIn.value;
+      renderCustomersTable();
+    });
+    filtersWrap.appendChild(prodFilter);
+    filtersWrap.appendChild(searchIn);
+    toolbar.appendChild(filtersWrap);
+    dirPanel.appendChild(toolbar);
+    dirPanel.appendChild(resultsHost);
+    renderCustomersTable();
     container.appendChild(dirPanel);
   }
 
   function loadCustomers() {
     var container = document.getElementById("panel-customers");
     if (!container) { return Promise.resolve(); }
+    if (!container.children.length) {
+      renderSkeleton(container, "Customers & Client Directory", "Loading client records...");
+    }
     return apiFetch("/api/portal/customers").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -1069,9 +1337,17 @@
     [["all", "All"], ["assigned", "Assigned to Me"], ["sent", "Sent by Me"], ["open", "Open / Review"], ["done", "Completed"]].forEach(function (pair) {
       var b = el("button", "segmented-btn" + (requestFilters.scope === pair[0] ? " is-active" : ""), pair[1]);
       b.type = "button";
+      b.setAttribute("data-scope", pair[0]);
       b.addEventListener("click", function () {
         requestFilters.scope = pair[0];
-        renderRequestsView(container, requestsList, customerNames);
+        Array.prototype.forEach.call(seg.children, function (btnEl) {
+          if (btnEl.getAttribute("data-scope") === requestFilters.scope) {
+            btnEl.classList.add("is-active");
+          } else {
+            btnEl.classList.remove("is-active");
+          }
+        });
+        renderRequestsCards();
       });
       seg.appendChild(b);
     });
@@ -1088,7 +1364,7 @@
     });
     roleSel.addEventListener("change", function () {
       requestFilters.role = roleSel.value;
-      renderRequestsView(container, requestsList, customerNames);
+      renderRequestsCards();
     });
 
     var searchIn = el("input", "finance-search-input");
@@ -1097,31 +1373,35 @@
     searchIn.value = requestFilters.query;
     searchIn.addEventListener("input", function () {
       requestFilters.query = searchIn.value;
-      renderRequestsView(container, requestsList, customerNames);
+      renderRequestsCards();
     });
     filtersWrap.appendChild(roleSel);
     filtersWrap.appendChild(searchIn);
     toolbar.appendChild(filtersWrap);
     listPanel.appendChild(toolbar);
 
-    var q = requestFilters.query.trim().toLowerCase();
-    var filtered = requestsList.filter(function (r) {
-      if (requestFilters.scope === "assigned" && r.toRole !== myRole) { return false; }
-      if (requestFilters.scope === "sent" && r.fromRole !== myRole && (!currentUser || r.fromUserId !== currentUser.id)) { return false; }
-      if (requestFilters.scope === "open" && r.status !== "Open" && r.status !== "In Review") { return false; }
-      if (requestFilters.scope === "done" && r.status !== "Completed" && r.status !== "Approved") { return false; }
-      if (requestFilters.role !== "all" && r.toRole !== requestFilters.role && r.fromRole !== requestFilters.role) { return false; }
-      if (q) {
-        var hay = [r.title, r.description, r.customerName, r.resolutionNote, r.fromUser, r.category].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) { return false; }
-      }
-      return true;
-    });
-
     var reqListWrap = el("div", "request-list");
-    if (!filtered.length) {
-      reqListWrap.appendChild(el("p", "portal-empty", "No portal requests match the selected filters."));
-    } else {
+
+    function renderRequestsCards() {
+      reqListWrap.textContent = "";
+      var q = requestFilters.query.trim().toLowerCase();
+      var filtered = requestsList.filter(function (r) {
+        if (requestFilters.scope === "assigned" && r.toRole !== myRole) { return false; }
+        if (requestFilters.scope === "sent" && r.fromRole !== myRole && (!currentUser || r.fromUserId !== currentUser.id)) { return false; }
+        if (requestFilters.scope === "open" && r.status !== "Open" && r.status !== "In Review") { return false; }
+        if (requestFilters.scope === "done" && r.status !== "Completed" && r.status !== "Approved") { return false; }
+        if (requestFilters.role !== "all" && r.toRole !== requestFilters.role && r.fromRole !== requestFilters.role) { return false; }
+        if (q) {
+          var hay = [r.title, r.description, r.customerName, r.resolutionNote, r.fromUser, r.category].join(" ").toLowerCase();
+          if (hay.indexOf(q) === -1) { return false; }
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        reqListWrap.appendChild(el("p", "portal-empty", "No portal requests match the selected filters."));
+        return;
+      }
       filtered.forEach(function (r) {
         var isAssignedOpen = r.toRole === myRole && (r.status === "Open" || r.status === "In Review");
         var card = el("article", "request-card" + (isAssignedOpen ? " is-assigned" : ""));
@@ -1184,6 +1464,7 @@
             updBtn.type = "button";
             updBtn.addEventListener("click", function () {
               showWorkspaceMessage("", "");
+              setButtonBusy(updBtn, true, "Saving…");
               apiFetch("/api/portal/requests/" + encodeURIComponent(r.id), {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
@@ -1197,6 +1478,8 @@
                 }
                 showWorkspaceMessage("", "Request updated (" + stSel.value + ").");
                 loadRequests();
+              }).finally(function () {
+                setButtonBusy(updBtn, false);
               });
             });
             ctrl.appendChild(noteIn);
@@ -1208,15 +1491,22 @@
             var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
             delBtn.type = "button";
             delBtn.addEventListener("click", function () {
-              apiFetch("/api/portal/requests/" + encodeURIComponent(r.id), {
-                method: "DELETE"
-              }).then(function (res) {
-                if (!res.ok) {
-                  showWorkspaceMessage("Could not remove request.", "");
-                  return;
+              openConfirmDialog({
+                title: "Delete portal request?",
+                message: "Remove \"" + (r.title || "this request") + "\" permanently?",
+                confirmLabel: "Delete request",
+                onConfirm: function () {
+                  apiFetch("/api/portal/requests/" + encodeURIComponent(r.id), {
+                    method: "DELETE"
+                  }).then(function (res) {
+                    if (!res.ok) {
+                      showWorkspaceMessage("Could not remove request.", "");
+                      return;
+                    }
+                    showWorkspaceMessage("", "Portal request removed.");
+                    loadRequests();
+                  });
                 }
-                showWorkspaceMessage("", "Portal request removed.");
-                loadRequests();
               });
             });
             ctrl.appendChild(delBtn);
@@ -1226,12 +1516,17 @@
         reqListWrap.appendChild(card);
       });
     }
+
+    renderRequestsCards();
     listPanel.appendChild(reqListWrap);
     container.appendChild(listPanel);
   }
 
   function loadRequests() {
     var container = document.getElementById("panel-requests");
+    if (container && activeTab === "requests" && !container.children.length) {
+      renderSkeleton(container, "Portal Requests Across Roles", "Loading cross-department requests...");
+    }
     return apiFetch("/api/portal/requests").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -1285,12 +1580,19 @@
           delBtn.className = "portal-btn portal-btn-danger portal-btn-sm";
           delBtn.textContent = "Remove";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/notices/" + encodeURIComponent(item.id), {
-              method: "DELETE"
-            }).then(function (res) {
-              if (res.ok) {
-                showWorkspaceMessage("", "Workspace notice removed.");
-                loadNotices();
+            openConfirmDialog({
+              title: "Remove team notice?",
+              message: "Remove \"" + (item.title || "this notice") + "\" for all workspace members?",
+              confirmLabel: "Remove notice",
+              onConfirm: function () {
+                apiFetch("/api/portal/notices/" + encodeURIComponent(item.id), {
+                  method: "DELETE"
+                }).then(function (res) {
+                  if (res.ok) {
+                    showWorkspaceMessage("", "Workspace notice removed.");
+                    loadNotices();
+                  }
+                });
               }
             });
           });
@@ -1479,15 +1781,22 @@
             delBtn.className = "portal-btn portal-btn-danger portal-btn-sm";
             delBtn.textContent = "Remove APK";
             delBtn.addEventListener("click", function () {
-              apiFetch("/api/portal/apks/" + encodeURIComponent(meta.id), {
-                method: "DELETE"
-              }).then(function (res) {
-                if (!res.ok) {
-                  showWorkspaceMessage("Could not remove APK.", "");
-                  return;
+              openConfirmDialog({
+                title: "Remove APK release?",
+                message: "Delete the published APK for " + (meta.name || "this app") + " from the server?",
+                confirmLabel: "Remove APK",
+                onConfirm: function () {
+                  apiFetch("/api/portal/apks/" + encodeURIComponent(meta.id), {
+                    method: "DELETE"
+                  }).then(function (res) {
+                    if (!res.ok) {
+                      showWorkspaceMessage("Could not remove APK.", "");
+                      return;
+                    }
+                    showWorkspaceMessage("", meta.name + " APK removed.");
+                    loadApks();
+                  });
                 }
-                showWorkspaceMessage("", meta.name + " APK removed.");
-                loadApks();
               });
             });
             actions.appendChild(delBtn);
@@ -1635,26 +1944,30 @@
   }
 
   function workspaceDelete(section, id) {
-    showWorkspaceMessage("", "");
-    return apiFetch("/api/portal/workspace/" + encodeURIComponent(section) + "/" + encodeURIComponent(id), {
-      method: "DELETE"
-    }).then(function (res) {
-      if (!res.ok) {
-        showWorkspaceMessage("Could not delete record.", "");
-        return;
+    openConfirmDialog({
+      title: "Delete workspace record?",
+      message: "Remove this entry from the " + section + " workspace section? This action cannot be undone.",
+      confirmLabel: "Delete record",
+      onConfirm: function () {
+        showWorkspaceMessage("", "");
+        apiFetch("/api/portal/workspace/" + encodeURIComponent(section) + "/" + encodeURIComponent(id), {
+          method: "DELETE"
+        }).then(function (res) {
+          if (!res.ok) {
+            showWorkspaceMessage("Could not delete record.", "");
+            return;
+          }
+          showWorkspaceMessage("", "Workspace record removed.");
+          reloadActiveWorkspaceView();
+        });
       }
-      showWorkspaceMessage("", "Workspace record removed.");
-      reloadActiveWorkspaceView();
     });
   }
 
   function loadFinancialWorkspace() {
     var container = document.getElementById("panel-finance");
     if (container && !workspaceState) {
-      container.textContent = "";
-      var loadingPanel = makePanel("Financial Management", "Loading budgets, expense logs, and cash flow charts...");
-      loadingPanel.appendChild(el("p", "portal-empty", "Fetching latest ledger and budget figures..."));
-      container.appendChild(loadingPanel);
+      renderSkeleton(container, "Financial Management", "Loading budgets, expense logs, and cash flow charts...");
     }
     return apiFetch("/api/portal/workspace").then(function (res) {
       if (!res.ok) { return null; }
@@ -1670,6 +1983,10 @@
   }
 
   function loadRoleWorkspace() {
+    var container = document.getElementById("panel-workspace");
+    if (container && !workspaceState) {
+      renderSkeleton(container, "Role Workspace", "Loading department tools and records...");
+    }
     return apiFetch("/api/portal/workspace").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -1847,30 +2164,64 @@
     if (!auditEntries.length) {
       auditPanel.appendChild(el("p", "portal-empty", "No administrative or department actions recorded yet."));
     } else {
-      var wrap = el("div", "table-wrap");
-      var table = el("table", "portal-table");
-      var thead = el("thead");
-      var htr = el("tr");
-      ["Actor", "Role", "Action", "Target", "Time (UTC)"].forEach(function (h) { htr.appendChild(el("th", "", h)); });
-      thead.appendChild(htr);
-      table.appendChild(thead);
-      var tbody = el("tbody");
-      auditEntries.slice(0, 25).forEach(function (row) {
-        var tr = el("tr");
-        var tdA = el("td");
-        tdA.appendChild(el("strong", "", row.actor || ""));
-        var tdR = el("td");
-        tdR.appendChild(el("span", "event-pill", String(row.actorRole || "").toUpperCase()));
-        tr.appendChild(tdA);
-        tr.appendChild(tdR);
-        tr.appendChild(el("td", "", row.action || ""));
-        tr.appendChild(el("td", "", row.target || ""));
-        tr.appendChild(el("td", "", String(row.timestamp || "").slice(0, 19)));
-        tbody.appendChild(tr);
+      var filterRow = el("div", "audit-filter-row");
+      var filterInput = el("input", "audit-filter-input");
+      filterInput.type = "search";
+      filterInput.placeholder = "Filter audit log by actor, role, action, or target...";
+      filterInput.setAttribute("aria-label", "Filter audit log");
+      filterInput.value = auditFilterQuery;
+      var countLabel = el("span", "notice-meta", "");
+      filterRow.appendChild(filterInput);
+      filterRow.appendChild(countLabel);
+      auditPanel.appendChild(filterRow);
+
+      var auditHost = el("div");
+      auditPanel.appendChild(auditHost);
+
+      function renderAuditRows() {
+        auditHost.textContent = "";
+        var aq = auditFilterQuery.trim().toLowerCase();
+        var filtered = auditEntries.filter(function (row) {
+          if (!aq) { return true; }
+          var hay = [row.actor, row.actorRole, row.action, row.target, row.timestamp].join(" ").toLowerCase();
+          return hay.indexOf(aq) !== -1;
+        });
+        countLabel.textContent = filtered.length + " matching event" + (filtered.length === 1 ? "" : "s");
+        if (!filtered.length) {
+          auditHost.appendChild(el("p", "portal-empty", "No audit events match your filter."));
+          return;
+        }
+        var wrap = el("div", "table-wrap");
+        var table = el("table", "portal-table");
+        var thead = el("thead");
+        var htr = el("tr");
+        ["Actor", "Role", "Action", "Target", "Time (UTC)"].forEach(function (h) { htr.appendChild(el("th", "", h)); });
+        thead.appendChild(htr);
+        table.appendChild(thead);
+        var tbody = el("tbody");
+        filtered.slice(0, 40).forEach(function (row) {
+          var tr = el("tr");
+          var tdA = el("td");
+          tdA.appendChild(el("strong", "", row.actor || ""));
+          var tdR = el("td");
+          tdR.appendChild(el("span", "event-pill", String(row.actorRole || "").toUpperCase()));
+          tr.appendChild(tdA);
+          tr.appendChild(tdR);
+          tr.appendChild(el("td", "", row.action || ""));
+          tr.appendChild(el("td", "", row.target || ""));
+          tr.appendChild(el("td", "", String(row.timestamp || "").slice(0, 19)));
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        auditHost.appendChild(wrap);
+      }
+
+      filterInput.addEventListener("input", function () {
+        auditFilterQuery = filterInput.value;
+        renderAuditRows();
       });
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      auditPanel.appendChild(wrap);
+      renderAuditRows();
     }
     container.appendChild(auditPanel);
     renderWorkspaceStandardsPanel(container);
@@ -1959,9 +2310,11 @@
           tr.appendChild(tdNotes);
 
           var tdOpen = el("td");
-          var openLink = el("a", "portal-btn portal-btn-light portal-btn-sm", "Open ↗");
-          openLink.href = "/portal/workspaces/" + ws.id + "/";
-          tdOpen.appendChild(openLink);
+          if (/^[a-z]+$/.test(String(ws.id || ""))) {
+            var openLink = el("a", "portal-btn portal-btn-light portal-btn-sm", "Open ↗");
+            openLink.href = "/portal/workspaces/" + ws.id + "/";
+            tdOpen.appendChild(openLink);
+          }
           tr.appendChild(tdOpen);
           tbody.appendChild(tr);
         });
@@ -2057,8 +2410,9 @@
   }
 
   function csvCell(val) {
-    var s = String(val === undefined || val === null ? "" : val).replace(/"/g, '""');
-    return '"' + s + '"';
+    var s = String(val === undefined || val === null ? "" : val);
+    if (/^[=+\-@\t\r]/.test(s)) { s = "'" + s; }
+    return '"' + s.replace(/"/g, '""') + '"';
   }
 
   function exportLedgerCsv(rows) {
@@ -2574,10 +2928,7 @@
     printBtn.addEventListener("click", function () { window.print(); });
     var closeBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Close");
     closeBtn.type = "button";
-    closeBtn.addEventListener("click", function () {
-      overlay.classList.add("hidden");
-      overlay.textContent = "";
-    });
+    closeBtn.addEventListener("click", closePrintOverlay);
     tbActions.appendChild(printBtn);
     tbActions.appendChild(closeBtn);
     toolbar.appendChild(tbActions);
@@ -3006,10 +3357,17 @@
           var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
           delBtn.type = "button";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/documents/" + encodeURIComponent(d.id), { method: "DELETE" }).then(function (r) {
-              if (!r.ok) { showWorkspaceMessage("Could not delete document.", ""); return; }
-              showWorkspaceMessage("", "Document deleted.");
-              loadBrandedDocuments(mount, canEdit);
+            openConfirmDialog({
+              title: "Delete branded document?",
+              message: "Permanently delete " + (d.docNumber || "this document") + " (" + (d.customerName || "") + ")?",
+              confirmLabel: "Delete document",
+              onConfirm: function () {
+                apiFetch("/api/portal/documents/" + encodeURIComponent(d.id), { method: "DELETE" }).then(function (r) {
+                  if (!r.ok) { showWorkspaceMessage("Could not delete document.", ""); return; }
+                  showWorkspaceMessage("", "Document deleted.");
+                  loadBrandedDocuments(mount, canEdit);
+                });
+              }
             });
           });
           cell.appendChild(delBtn);
@@ -3481,6 +3839,10 @@
 
   function loadUsers() {
     if (!currentUser || currentUser.role !== "admin") { return Promise.resolve(); }
+    var usersWrapInit = document.getElementById("users-table-wrap");
+    if (usersWrapInit && !usersWrapInit.children.length) {
+      renderSkeleton(usersWrapInit, "Team Accounts", "Loading workspace accounts...");
+    }
     return apiFetch("/api/portal/users").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -3662,17 +4024,24 @@
           delBtn.className = "portal-btn portal-btn-danger portal-btn-sm";
           delBtn.textContent = "Delete";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/users/" + encodeURIComponent(u.id), {
-              method: "DELETE"
-            }).then(function (res) {
-              return res.json().then(function (json) { return { ok: res.ok, json: json }; });
-            }).then(function (result) {
-              if (!result.ok) {
-                showWorkspaceMessage(result.json.error || "Could not delete user.", "");
-                return;
+            openConfirmDialog({
+              title: "Delete team account?",
+              message: "Delete user \"" + (u.username || "") + "\" and revoke their access to Silabs Workspace?",
+              confirmLabel: "Delete user",
+              onConfirm: function () {
+                apiFetch("/api/portal/users/" + encodeURIComponent(u.id), {
+                  method: "DELETE"
+                }).then(function (res) {
+                  return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+                }).then(function (result) {
+                  if (!result.ok) {
+                    showWorkspaceMessage(result.json.error || "Could not delete user.", "");
+                    return;
+                  }
+                  showWorkspaceMessage("", "User account deleted.");
+                  loadUsers();
+                });
               }
-              showWorkspaceMessage("", "User account deleted.");
-              loadUsers();
             });
           });
           tdDel.appendChild(delBtn);
@@ -3777,9 +4146,14 @@
       body.confirmPassword = authConfirm.value;
     }
 
+    setButtonBusy(authSubmit, true, setupMode ? "Creating admin…" : "Signing in…");
     fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "SilabsWorkspace"
+      },
       body: JSON.stringify(body)
     }).then(function (res) {
       return res.json().then(function (json) {
@@ -3793,10 +4167,13 @@
       authToken = result.json.token;
       authPassword.value = "";
       authConfirm.value = "";
+      updatePasswordStrength(authPassword, setupPwMeter, false);
       setAuthMode(false, username);
       enterWorkspace(result.json.user);
     }).catch(function () {
       showAuthError("Unable to reach the server. Please try again.");
+    }).finally(function () {
+      setButtonBusy(authSubmit, false);
     });
   });
 
@@ -3810,25 +4187,33 @@
   });
 
   resetBtn.addEventListener("click", function () {
-    apiFetch("/api/portal/analytics/reset", {
-      method: "POST",
-      headers: { "X-Requested-With": "XMLHttpRequest" }
-    }).then(function (res) {
-      if (!res.ok) {
-        showWorkspaceMessage("Only administrators can reset analytics counters.", "");
-        return;
+    openConfirmDialog({
+      title: "Reset analytics counters?",
+      message: "This clears all tracked page views, card shares, enquiries, and outbound click totals back to zero.",
+      confirmLabel: "Reset counters",
+      onConfirm: function () {
+        apiFetch("/api/portal/analytics/reset", {
+          method: "POST"
+        }).then(function (res) {
+          if (!res.ok) {
+            showWorkspaceMessage("Only administrators can reset analytics counters.", "");
+            return;
+          }
+          showWorkspaceMessage("", "Analytics counters have been reset.");
+          loadAnalytics();
+        });
       }
-      showWorkspaceMessage("", "Analytics counters have been reset.");
-      loadAnalytics();
     });
   });
 
   if (noticeForm) {
     noticeForm.addEventListener("submit", function (event) {
       event.preventDefault();
+      var submitBtn = noticeForm.querySelector("button[type='submit']");
       var title = document.getElementById("notice-title").value.trim();
       var category = document.getElementById("notice-category").value;
       var body = document.getElementById("notice-body").value.trim();
+      setButtonBusy(submitBtn, true, "Publishing…");
       apiFetch("/api/portal/notices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3843,6 +4228,8 @@
         noticeForm.reset();
         showWorkspaceMessage("", "Workspace notice published.");
         loadNotices();
+      }).finally(function () {
+        setButtonBusy(submitBtn, false);
       });
     });
   }
@@ -3937,6 +4324,8 @@
       var workspaceRole = wsRoleEl ? wsRoleEl.value : "general";
       var password = document.getElementById("new-user-password").value;
 
+      var submitBtn = createUserForm.querySelector("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Creating…");
       apiFetch("/api/portal/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3955,8 +4344,11 @@
           return;
         }
         createUserForm.reset();
+        updatePasswordStrength(newUserPwInput, newUserPwMeter, false);
         showWorkspaceMessage("", "User " + username + " added.");
         loadUsers();
+      }).finally(function () {
+        setButtonBusy(submitBtn, false);
       });
     });
   }

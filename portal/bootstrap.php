@@ -112,9 +112,59 @@ const SILABS_WORKSPACE_ROLES = [
 function silabs_send_security_headers(): void
 {
     header('X-Content-Type-Options: nosniff');
+    header('X-Download-Options: noopen');
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    header('Cross-Origin-Opener-Policy: same-origin');
     header('Cache-Control: no-store, no-cache, must-revalidate');
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+    if ($isHttps) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
+function silabs_check_rate_limit(string $bucket, string $identifier, int $maxCount, int $windowSeconds, bool $increment = true): bool
+{
+    silabs_ensure_data_dir();
+    $filePath = SILABS_DATA_DIR . DIRECTORY_SEPARATOR . 'rate_limits.json';
+    $key = $bucket . ':' . hash('sha256', $identifier !== '' ? $identifier : 'unknown');
+    $now = time();
+
+    $handle = fopen($filePath, 'c+b');
+    if ($handle === false) {
+        return false;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return false;
+    }
+    $raw = stream_get_contents($handle);
+    $data = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+    if (!is_array($data)) {
+        $data = [];
+    }
+    foreach ($data as $k => $entry) {
+        if (!is_array($entry) || ($now - (int) ($entry['start'] ?? 0)) > max($windowSeconds, 900)) {
+            unset($data[$k]);
+        }
+    }
+    $entry = $data[$key] ?? ['count' => 0, 'start' => $now];
+    if (($now - (int) ($entry['start'] ?? 0)) > $windowSeconds) {
+        $entry = ['count' => 0, 'start' => $now];
+    }
+    $limited = ((int) $entry['count']) >= $maxCount;
+    if ($increment && !$limited) {
+        $entry['count'] = ((int) $entry['count']) + 1;
+        $data[$key] = $entry;
+    }
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, (string) json_encode($data));
+    fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $limited;
 }
 
 function silabs_ensure_data_dir(): void
