@@ -1591,4 +1591,473 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   color:#e7e9ff;
 }
 
+/* --------------------------------------------------------------------------
+ * Landing Page Motion System (compositor-only: transform & opacity)
+ * Respects prefers-reduced-motion and leaves content visible without JS.
+ * -------------------------------------------------------------------------- */
 
+/* Top reading progress hairline inside sticky/header area */
+.scroll-progress-bar{
+  position:fixed;
+  top:0;
+  left:0;
+  right:0;
+  height:3px;
+  z-index:60;
+  pointer-events:none;
+  transform-origin:0 50%;
+  transform:scaleX(0);
+  background:linear-gradient(90deg,#00006a 0%,#3130bc 55%,#7c82ff 100%);
+  will-change:transform;
+}
+
+/* Subtle header elevation when scrolled */
+.hero-stage .site-header{
+  transition:background .25s ease,box-shadow .25s ease,border-color .25s ease;
+}
+.hero-stage .site-header.is-scrolled{
+  background:rgba(255,255,255,.92);
+  border-bottom-color:#cfd6f2;
+  box-shadow:0 12px 32px rgba(10,16,84,.08);
+}
+
+/* Primary nav hover underline & arrow glide */
+.hero-stage .primary-nav>a:not(.nav-contact){
+  position:relative;
+}
+.hero-stage .primary-nav>a:not(.nav-contact)::after{
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:-4px;
+  height:2px;
+  border-radius:2px;
+  background:var(--brand-royal);
+  transform:scaleX(0);
+  transform-origin:0 50%;
+  transition:transform .22s cubic-bezier(.16,1,.3,1);
+}
+.hero-stage .primary-nav>a:not(.nav-contact):hover::after,
+.hero-stage .primary-nav>a:not(.nav-contact):focus-visible::after{
+  transform:scaleX(1);
+}
+
+/* Choreographed hero entrance (pure CSS, fast settle) */
+@keyframes silabs-hero-rise{
+  from{opacity:0;transform:translate3d(0,22px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+@keyframes silabs-hero-panel-in{
+  from{opacity:0;translate:0 28px;scale:.96}
+  to{opacity:1;translate:0 0;scale:1}
+}
+@keyframes silabs-gradient-pan{
+  0%,100%{background-position:0% 50%}
+  50%{background-position:100% 50%}
+}
+@keyframes silabs-orbit-spin-a{
+  from{transform:rotate(-16deg) scaleY(.82)}
+  to{transform:rotate(344deg) scaleY(.82)}
+}
+@keyframes silabs-orbit-spin-b{
+  from{transform:rotate(32deg) scaleY(.75)}
+  to{transform:rotate(-328deg) scaleY(.75)}
+}
+@keyframes silabs-signal-breathe{
+  0%,100%{transform:scale(1);opacity:.78}
+  50%{transform:scale(1.38);opacity:1}
+}
+@keyframes silabs-float-panel{
+  0%,100%{translate:0 0}
+  50%{translate:0 -9px}
+}
+@keyframes silabs-float-tag-top{
+  0%,100%{transform:rotate(7deg) translate3d(0,0,0)}
+  50%{transform:rotate(5deg) translate3d(0,-10px,0)}
+}
+@keyframes silabs-float-tag-bottom{
+  0%,100%{transform:rotate(4deg) translate3d(0,0,0)}
+  50%{transform:rotate(6deg) translate3d(0,8px,0)}
+}
+@keyframes silabs-workflow-wave{
+  0%,32%,100%{transform:translateX(0);background:#f5f6fe;border-color:#e0e4f6}
+  12%,22%{transform:translateX(5px);background:#ecefff;border-color:#b8c0f7}
+}
+@keyframes silabs-bubble-drift-1{
+  0%,100%{transform:rotate(-10deg) translate3d(0,0,0)}
+  50%{transform:rotate(-6deg) translate3d(0,-8px,0)}
+}
+@keyframes silabs-bubble-drift-2{
+  0%,100%{transform:rotate(12deg) translate3d(0,0,0)}
+  50%{transform:rotate(8deg) translate3d(0,7px,0)}
+}
+@keyframes silabs-bubble-drift-3{
+  0%,100%{transform:rotate(7deg) translate3d(0,0,0)}
+  50%{transform:rotate(11deg) translate3d(0,-6px,0)}
+}
+@keyframes silabs-ai-pulse{
+  0%,100%{transform:scale(1) rotate(0deg);opacity:.92}
+  50%{transform:scale(1.12) rotate(12deg);opacity:1}
+}
+@keyframes silabs-wave-eq{
+  0%,100%{transform:scaleY(.62)}
+  50%{transform:scaleY(1.06)}
+}
+@keyframes silabs-ring-spin{
+  from{transform:rotate(0deg)}
+  to{transform:rotate(360deg)}
+}
+@keyframes silabs-ring-spin-rev{
+  from{transform:rotate(360deg)}
+  to{transform:rotate(0deg)}
+}
+@keyframes silabs-logo-bob{
+  0%,100%{transform:translate3d(0,0,0)}
+  50%{transform:translate3d(0,-7px,0)}
+}
+@keyframes silabs-sheen{
+  0%,70%{transform:translateX(-140%) skewX(-20deg)}
+  100%{transform:translateX(260%) skewX(-20deg)}
+}
+@keyframes silabs-details-in{
+  from{opacity:0;transform:translate3d(0,-6px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+
+.hero-stage .eyebrow{animation:silabs-hero-rise .55s cubic-bezier(.16,1,.3,1) both}
+.hero-stage .hero h1{animation:silabs-hero-rise .65s .08s cubic-bezier(.16,1,.3,1) both}
+.hero-stage .hero-lead{animation:silabs-hero-rise .65s .16s cubic-bezier(.16,1,.3,1) both}
+.hero-stage .hero-actions{animation:silabs-hero-rise .65s .24s cubic-bezier(.16,1,.3,1) both}
+.hero-stage .hero-footnote{animation:silabs-hero-rise .65s .32s cubic-bezier(.16,1,.3,1) both}
+
+.hero-stage .hero h1 .text-gradient{
+  background-size:200% auto;
+  animation:silabs-gradient-pan 9s ease-in-out infinite;
+}
+
+/* Living hero artwork + subtle scroll parallax via custom property */
+.hero-stage .hero-computing-bg{
+  transform:translate3d(0,var(--hero-bg-shift,0px),0);
+}
+.hero-stage .hero-art{
+  transform:translate3d(0,var(--hero-art-shift,0px),0);
+  perspective:980px;
+}
+.hero-stage .orbit-one{animation:silabs-orbit-spin-a 42s linear infinite}
+.hero-stage .orbit-two{animation:silabs-orbit-spin-b 54s linear infinite}
+.hero-stage .signal-a{animation:silabs-signal-breathe 3.6s ease-in-out infinite}
+.hero-stage .signal-b{animation:silabs-signal-breathe 3.6s 1.8s ease-in-out infinite}
+
+.hero-stage .lab-panel{
+  animation:
+    silabs-hero-panel-in .8s .14s cubic-bezier(.16,1,.3,1) backwards,
+    silabs-float-panel 7.5s 1s ease-in-out infinite;
+  transform:rotate(-4deg) rotateX(var(--tilt-x,0deg)) rotateY(var(--tilt-y,0deg));
+  transition:transform .25s cubic-bezier(.16,1,.3,1),box-shadow .25s ease;
+  will-change:transform;
+}
+.hero-stage .lab-panel:hover{
+  box-shadow:0 36px 84px rgba(23,25,105,.22),0 0 60px rgba(147,158,255,.3);
+}
+.hero-stage .workflow-item{
+  animation:silabs-workflow-wave 6.6s ease-in-out infinite;
+  transition:transform .2s cubic-bezier(.16,1,.3,1),border-color .2s ease;
+}
+.hero-stage .workflow-item:nth-child(2){animation-delay:2.2s}
+.hero-stage .workflow-item:nth-child(3){animation-delay:4.4s}
+.hero-stage .workflow-item:hover{
+  transform:translateX(6px);
+  border-color:#9da7f5;
+}
+.hero-stage .float-top{
+  animation:silabs-float-tag-top 6.8s ease-in-out infinite;
+}
+.hero-stage .float-bottom{
+  animation:silabs-float-tag-bottom 7.4s .6s ease-in-out infinite;
+}
+.hero-stage .panel-sparkle{
+  display:inline-block;
+  animation:silabs-ai-pulse 4.2s ease-in-out infinite;
+}
+.hero-stage .capability-inner strong{
+  transition:color .2s ease,transform .2s ease;
+}
+.hero-stage .capability-inner strong:hover{
+  color:var(--brand-royal);
+  transform:translateY(-1px);
+}
+
+/* Button sheen & arrow slide micro-interactions */
+.button-primary,.hero-stage .primary-nav .nav-contact{
+  position:relative;
+  overflow:hidden;
+}
+.button-primary::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  width:42%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.32),transparent);
+  transform:translateX(-140%) skewX(-20deg);
+  pointer-events:none;
+  animation:silabs-sheen 7s 1.6s ease-in-out infinite;
+}
+.button span[aria-hidden],
+.nav-contact span[aria-hidden],
+.offer-card a span[aria-hidden],
+.service-card a span[aria-hidden],
+.product-link span[aria-hidden],
+.text-link span[aria-hidden]{
+  display:inline-block;
+  transition:transform .2s cubic-bezier(.16,1,.3,1);
+}
+.button:hover span[aria-hidden],
+.nav-contact:hover span[aria-hidden],
+.offer-card a:hover span[aria-hidden],
+.service-card a:hover span[aria-hidden],
+.product-link:hover span[aria-hidden],
+.text-link:hover span[aria-hidden]{
+  transform:translate3d(4px,-2px,0);
+}
+.button:active{
+  transform:translateY(0) scale(.985);
+}
+
+/* Living product artwork & hover choreography */
+.product-card{
+  transition:transform .26s cubic-bezier(.16,1,.3,1),box-shadow .26s ease,border-color .26s ease;
+}
+.product-card:hover{
+  transform:translateY(-5px);
+  border-color:#c2c8f0;
+  box-shadow:0 22px 50px rgba(10,16,84,.09);
+}
+.product-art .unixpress-official-logo{
+  transition:transform .38s cubic-bezier(.16,1,.3,1),filter .3s ease;
+}
+.product-card:hover .unixpress-official-logo{
+  transform:scale(1.06) translateY(-3px);
+  filter:drop-shadow(0 18px 24px rgba(48,63,166,.26));
+}
+.camp-shot{
+  transition:transform .42s cubic-bezier(.16,1,.3,1);
+}
+.product-card:hover .camp-shot.shot-one{
+  transform:rotate(-23deg) translate(-48px,4px);
+}
+.product-card:hover .camp-shot.shot-two{
+  transform:rotate(19deg) translate(46px,-2px);
+}
+.product-card:hover .camp-shot.shot-three{
+  transform:rotate(0deg) translateY(-10px) scale(1.05);
+}
+.iroya-hotel{
+  transition:transform .38s cubic-bezier(.16,1,.3,1),box-shadow .32s ease;
+}
+.product-card:hover .iroya-hotel{
+  transform:rotate(0deg) translateY(-6px) scale(1.03);
+  box-shadow:0 28px 54px rgba(0,4,106,.5);
+}
+.platoon-board{
+  transition:transform .38s cubic-bezier(.16,1,.3,1),box-shadow .32s ease;
+}
+.platoon-board span{
+  transition:transform .28s cubic-bezier(.16,1,.3,1);
+}
+.product-card:hover .platoon-board{
+  transform:rotate(0deg) translateY(-5px) scale(1.03);
+  box-shadow:0 26px 46px rgba(18,51,95,.46);
+}
+.product-card:hover .platoon-board span:nth-child(1){transform:translateY(-4px) rotate(-6deg)}
+.product-card:hover .platoon-board span:nth-child(2){transform:translateY(-7px);transition-delay:.05s}
+.product-card:hover .platoon-board span:nth-child(3){transform:translateY(-4px) rotate(6deg);transition-delay:.1s}
+
+.language-bubble{
+  transition:transform .38s cubic-bezier(.16,1,.3,1);
+}
+.language-bubble.one{animation:silabs-bubble-drift-1 5.6s ease-in-out infinite}
+.language-bubble.two{animation:silabs-bubble-drift-2 6.2s .4s ease-in-out infinite}
+.language-bubble.three{animation:silabs-bubble-drift-3 5.2s .9s ease-in-out infinite}
+.product-card:hover .language-bubble.one{animation-play-state:paused;transform:rotate(-15deg) translate(-8px,-6px) scale(1.06)}
+.product-card:hover .language-bubble.two{animation-play-state:paused;transform:rotate(17deg) translate(9px,-4px) scale(1.06)}
+.product-card:hover .language-bubble.three{animation-play-state:paused;transform:rotate(3deg) translateY(-8px) scale(1.08)}
+
+.ai-grid{
+  transition:transform .45s cubic-bezier(.16,1,.3,1);
+}
+.ai-grid span:nth-child(5){
+  animation:silabs-ai-pulse 3.4s ease-in-out infinite;
+}
+.product-card:hover .ai-grid{
+  transform:rotate(0deg) scale(1.06);
+}
+
+.apk-wave-bars span{
+  transform-origin:50% 100%;
+  animation:silabs-wave-eq 2.2s ease-in-out infinite;
+}
+.apk-wave-bars span:nth-child(2){animation-delay:.22s}
+.apk-wave-bars span:nth-child(3){animation-delay:.44s}
+.apk-wave-bars span:nth-child(4){animation-delay:.66s}
+.apk-wave-bars span:nth-child(5){animation-delay:.88s}
+.minimids-tiles span{
+  transition:transform .24s cubic-bezier(.16,1,.3,1),background-color .24s ease;
+}
+.product-card:hover .minimids-tiles span:nth-child(1){transform:translateY(-4px)}
+.product-card:hover .minimids-tiles span:nth-child(2){transform:translateY(-7px);transition-delay:.04s}
+.product-card:hover .minimids-tiles span:nth-child(3){transform:translateY(-4px);transition-delay:.08s}
+.product-card:hover .minimids-tiles span:nth-child(4){transform:translateY(-6px);transition-delay:.12s}
+
+/* Academy, About, Approach, Partners, Leadership & FAQ motion */
+.learning-card{
+  transition:transform .42s cubic-bezier(.16,1,.3,1),box-shadow .34s ease;
+}
+.learning-card:hover{
+  transform:rotate(0deg) translateY(-6px);
+  box-shadow:0 34px 86px rgba(1,1,34,.56);
+}
+.learning-step{
+  transition:transform .22s cubic-bezier(.16,1,.3,1),background-color .22s ease;
+}
+.learning-step:hover{
+  transform:translateX(5px);
+}
+
+.about-ring-a{animation:silabs-ring-spin 38s linear infinite}
+.about-ring-b{animation:silabs-ring-spin-rev 28s linear infinite}
+.about-official-logo{animation:silabs-logo-bob 6.5s ease-in-out infinite}
+
+.approach-steps article{
+  position:relative;
+  transition:transform .24s cubic-bezier(.16,1,.3,1);
+}
+.approach-steps article::before{
+  content:"";
+  position:absolute;
+  top:-2px;
+  left:0;
+  right:0;
+  height:2px;
+  background:linear-gradient(90deg,#00006a,#3130bc,#757bff);
+  transform:scaleX(0);
+  transform-origin:0 50%;
+  transition:transform .65s .15s cubic-bezier(.16,1,.3,1);
+}
+.approach-steps article.is-revealed::before,
+.approach-steps article:hover::before{
+  transform:scaleX(1);
+}
+.approach-steps article:hover{
+  transform:translateY(-3px);
+}
+
+.offer-card,.partner-card,.org-node,.director-mandate-card{
+  transition:transform .24s cubic-bezier(.16,1,.3,1),box-shadow .24s ease,border-color .24s ease;
+}
+.offer-card:hover,.partner-card:hover,.org-node:hover,.director-mandate-card:hover{
+  transform:translateY(-4px);
+  border-color:#bfc6f2;
+  box-shadow:0 18px 40px rgba(10,16,84,.08);
+}
+.org-portrait img,.director-portrait img{
+  transition:transform .38s cubic-bezier(.16,1,.3,1);
+}
+.org-node:hover .org-portrait img,
+.director-mandate-card:hover .director-portrait img{
+  transform:scale(1.06);
+}
+.service-symbol{
+  transition:transform .28s cubic-bezier(.16,1,.3,1),background-color .24s ease,color .24s ease;
+}
+.service-card:hover .service-symbol{
+  transform:scale(1.08) rotate(-4deg);
+  background:var(--brand-royal);
+  color:#fff;
+}
+.value-list span{
+  transition:transform .2s ease,border-color .2s ease,background-color .2s ease;
+}
+.value-list span:hover{
+  transform:translateY(-2px);
+  border-color:#8992ea;
+  background:#f1f3ff;
+}
+.faq-list details[open] p{
+  animation:silabs-details-in .28s cubic-bezier(.16,1,.3,1) both;
+}
+.contact-options>a{
+  transition:transform .2s ease,border-color .2s ease;
+}
+.contact-options>a:hover{
+  transform:translateX(5px);
+  border-bottom-color:rgba(202,208,255,.55);
+}
+
+/* Scroll-triggered reveals (ONLY active when JS enables html.has-motion) */
+html.has-motion .reveal-item{
+  opacity:0;
+  transform:translate3d(0,26px,0);
+  transition:
+    opacity .68s var(--reveal-delay,0ms) cubic-bezier(.16,1,.3,1),
+    transform .68s var(--reveal-delay,0ms) cubic-bezier(.16,1,.3,1);
+  will-change:opacity,transform;
+}
+html.has-motion .reveal-item.reveal-scale{
+  transform:translate3d(0,24px,0) scale(.965);
+}
+html.has-motion .reveal-item.is-revealed{
+  opacity:1;
+  transform:translate3d(0,0,0) scale(1);
+}
+/* Restore signature tilt after reveal on Academy learning card */
+html.has-motion .learning-card.reveal-item.is-revealed{
+  transform:rotate(2deg);
+}
+html.has-motion .learning-card.reveal-item.is-revealed:hover{
+  transform:rotate(0deg) translateY(-6px);
+}
+@media(max-width:760px){
+  html.has-motion .learning-card.reveal-item.is-revealed{
+    transform:none;
+  }
+}
+
+/* Strict accessibility: turn off decorative animations under reduced motion */
+@media(prefers-reduced-motion:reduce){
+  .scroll-progress-bar{display:none!important}
+  .hero-stage .eyebrow,
+  .hero-stage .hero h1,
+  .hero-stage .hero-lead,
+  .hero-stage .hero-actions,
+  .hero-stage .hero-footnote,
+  .hero-stage .hero h1 .text-gradient,
+  .hero-stage .orbit-one,
+  .hero-stage .orbit-two,
+  .hero-stage .signal-a,
+  .hero-stage .signal-b,
+  .hero-stage .lab-panel,
+  .hero-stage .workflow-item,
+  .hero-stage .float-top,
+  .hero-stage .float-bottom,
+  .hero-stage .panel-sparkle,
+  .button-primary::after,
+  .language-bubble,
+  .ai-grid span:nth-child(5),
+  .apk-wave-bars span,
+  .about-ring-a,
+  .about-ring-b,
+  .about-official-logo,
+  .faq-list details[open] p{
+    animation:none!important;
+  }
+  .hero-stage .hero-computing-bg,
+  .hero-stage .hero-art{
+    transform:none!important;
+  }
+  html.has-motion .reveal-item{
+    opacity:1!important;
+    transform:none!important;
+    transition:none!important;
+  }
+}
