@@ -80,21 +80,242 @@
     setHidden(authAlert, !msg);
   }
 
+  var toastRegion = document.getElementById("portal-toast-region");
+  var confirmOverlay = document.getElementById("confirm-dialog-overlay");
+  var confirmTitleEl = document.getElementById("confirm-dialog-title");
+  var confirmMsgEl = document.getElementById("confirm-dialog-message");
+  var confirmCancelBtn = document.getElementById("confirm-dialog-cancel");
+  var confirmOkBtn = document.getElementById("confirm-dialog-ok");
+  var confirmCallback = null;
+  var confirmLastFocus = null;
+
+  function showToast(msg, kind) {
+    if (!toastRegion || !msg) { return; }
+    var item = document.createElement("div");
+    item.className = "toast-item " + (kind === "error" ? "is-error" : "is-ok");
+    item.setAttribute("role", kind === "error" ? "alert" : "status");
+    var txt = document.createElement("span");
+    txt.textContent = String(msg);
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.setAttribute("aria-label", "Dismiss notification");
+    close.textContent = "×";
+    var timer = null;
+    function dismiss() {
+      if (timer) { window.clearTimeout(timer); timer = null; }
+      if (item.parentNode) { item.parentNode.removeChild(item); }
+    }
+    close.addEventListener("click", dismiss);
+    item.appendChild(txt);
+    item.appendChild(close);
+    while (toastRegion.children.length >= 4) {
+      toastRegion.removeChild(toastRegion.firstChild);
+    }
+    toastRegion.appendChild(item);
+    timer = window.setTimeout(dismiss, kind === "error" ? 6000 : 4000);
+  }
+
+  function closeConfirmDialog() {
+    if (!confirmOverlay) { return; }
+    confirmOverlay.classList.add("hidden");
+    confirmCallback = null;
+    if (confirmLastFocus && typeof confirmLastFocus.focus === "function") {
+      try { confirmLastFocus.focus(); } catch (e) {}
+    }
+    confirmLastFocus = null;
+  }
+
+  function openConfirmDialog(opts) {
+    var cfg = opts || {};
+    if (!confirmOverlay || !confirmTitleEl || !confirmMsgEl || !confirmOkBtn) {
+      if (typeof cfg.onConfirm === "function") { cfg.onConfirm(); }
+      return;
+    }
+    confirmLastFocus = document.activeElement;
+    confirmTitleEl.textContent = cfg.title || "Confirm action";
+    confirmMsgEl.textContent = cfg.message || "Are you sure you want to continue?";
+    confirmOkBtn.textContent = cfg.confirmLabel || "Confirm";
+    confirmOkBtn.className = "portal-btn " + (cfg.danger === false ? "portal-btn-primary" : "portal-btn-danger");
+    confirmCallback = typeof cfg.onConfirm === "function" ? cfg.onConfirm : null;
+    confirmOverlay.classList.remove("hidden");
+    if (confirmCancelBtn) { confirmCancelBtn.focus(); }
+  }
+
+  if (confirmCancelBtn) {
+    confirmCancelBtn.addEventListener("click", closeConfirmDialog);
+  }
+  if (confirmOkBtn) {
+    confirmOkBtn.addEventListener("click", function () {
+      var cb = confirmCallback;
+      closeConfirmDialog();
+      if (cb) { cb(); }
+    });
+  }
+  if (confirmOverlay) {
+    confirmOverlay.addEventListener("click", function (event) {
+      if (event.target === confirmOverlay) { closeConfirmDialog(); }
+    });
+  }
+
+  function closePrintOverlay() {
+    var overlay = document.getElementById("print-doc-overlay");
+    if (!overlay) { return; }
+    overlay.classList.add("hidden");
+    overlay.textContent = "";
+  }
+
+  (function bindOverlayShortcuts() {
+    var pOverlay = document.getElementById("print-doc-overlay");
+    if (pOverlay) {
+      pOverlay.addEventListener("click", function (event) {
+        if (event.target === pOverlay) { closePrintOverlay(); }
+      });
+    }
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") { return; }
+      if (confirmOverlay && !confirmOverlay.classList.contains("hidden")) {
+        closeConfirmDialog();
+        return;
+      }
+      var ov = document.getElementById("print-doc-overlay");
+      if (ov && !ov.classList.contains("hidden")) {
+        closePrintOverlay();
+      }
+    });
+  }());
+
+  function setButtonBusy(btn, busy, busyText) {
+    if (!btn) { return; }
+    if (busy) {
+      if (!btn.dataset.origText) { btn.dataset.origText = btn.textContent; }
+      btn.disabled = true;
+      btn.classList.add("is-busy");
+      if (busyText) { btn.textContent = busyText; }
+    } else {
+      btn.disabled = false;
+      btn.classList.remove("is-busy");
+      if (btn.dataset.origText) { btn.textContent = btn.dataset.origText; }
+    }
+  }
+
+  function renderSkeleton(container, title, subtitle) {
+    if (!container) { return; }
+    container.textContent = "";
+    var panel = document.createElement("section");
+    panel.className = "portal-panel";
+    var head = document.createElement("div");
+    head.className = "panel-head";
+    var h2 = document.createElement("h2");
+    h2.textContent = title || "Loading";
+    head.appendChild(h2);
+    if (subtitle) {
+      var sp = document.createElement("span");
+      sp.textContent = subtitle;
+      head.appendChild(sp);
+    }
+    panel.appendChild(head);
+    var stack = document.createElement("div");
+    stack.className = "skeleton-stack";
+    stack.setAttribute("aria-busy", "true");
+    ["is-lg", "is-md", "is-md", ""].forEach(function (cls) {
+      var b = document.createElement("div");
+      b.className = "skeleton-block" + (cls ? " " + cls : "");
+      stack.appendChild(b);
+    });
+    panel.appendChild(stack);
+    container.appendChild(panel);
+  }
+
+  function scorePassword(pw) {
+    var s = String(pw || "");
+    if (!s.length) { return { cls: "", pct: 0, text: "" }; }
+    var pts = 0;
+    if (s.length >= 8) { pts += 1; }
+    if (s.length >= 12) { pts += 1; }
+    if (/[a-z]/.test(s) && /[A-Z]/.test(s)) { pts += 1; }
+    if (/\d/.test(s)) { pts += 1; }
+    if (/[^A-Za-z0-9]/.test(s)) { pts += 1; }
+    if (s.length < 8 || pts <= 1) { return { cls: "is-weak", pct: 25, text: "Weak — use at least 8 characters with mixed types" }; }
+    if (pts === 2) { return { cls: "is-fair", pct: 50, text: "Fair — add uppercase, numbers, or symbols" }; }
+    if (pts === 3 || pts === 4) { return { cls: "is-good", pct: 75, text: "Good password strength" }; }
+    return { cls: "is-strong", pct: 100, text: "Strong password" };
+  }
+
+  function updatePasswordStrength(inputEl, meterEl, enabled) {
+    if (!inputEl || !meterEl) { return; }
+    if (!enabled || !inputEl.value) {
+      meterEl.classList.add("hidden");
+      meterEl.className = "pw-strength hidden";
+      return;
+    }
+    var res = scorePassword(inputEl.value);
+    meterEl.className = "pw-strength " + res.cls;
+    var bar = meterEl.querySelector(".pw-strength-bar");
+    var lbl = meterEl.querySelector(".pw-strength-label");
+    if (bar) { bar.style.width = res.pct + "%"; }
+    if (lbl) { lbl.textContent = res.text; }
+  }
+
+  document.querySelectorAll("[data-toggle-pw]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var targetId = btn.getAttribute("data-toggle-pw");
+      var inp = targetId ? document.getElementById(targetId) : null;
+      if (!inp) { return; }
+      var show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+    });
+  });
+
+  var setupPwMeter = document.getElementById("setup-pw-strength");
+  var newUserPwInput = document.getElementById("new-user-password");
+  var newUserPwMeter = document.getElementById("new-user-pw-strength");
+  if (authPassword && setupPwMeter) {
+    authPassword.addEventListener("input", function () {
+      updatePasswordStrength(authPassword, setupPwMeter, setupMode);
+    });
+  }
+  if (newUserPwInput && newUserPwMeter) {
+    newUserPwInput.addEventListener("input", function () {
+      updatePasswordStrength(newUserPwInput, newUserPwMeter, true);
+    });
+  }
+
   function showWorkspaceMessage(errorMsg, okMsg) {
     wsError.textContent = errorMsg || "";
     setHidden(wsError, !errorMsg);
     wsNotice.textContent = okMsg || "";
     setHidden(wsNotice, !okMsg);
+    if (errorMsg) { showToast(errorMsg, "error"); }
+    else if (okMsg) { showToast(okMsg, "ok"); }
   }
+
+  var standaloneWs = typeof window.SILABS_STANDALONE_WORKSPACE === "string" ? window.SILABS_STANDALONE_WORKSPACE : "";
+  var prefillQuoteCustomer = null;
+  var auditFilterQuery = "";
+  var billingState = { documents: [], billingSettings: null, customers: [] };
+  var WORKSPACE_FOLDER_META = {
+    admin: { short: "Admin", title: "System Administrator", desc: "Users, APK releases, backups & audit logs" },
+    ceo: { short: "CEO & CTO", title: "Executive & Engineering", desc: "Architecture roadmap, R&D & company KPIs" },
+    coo: { short: "COO", title: "Operations & SOPs", desc: "Daily runbooks, vendor SLAs & delivery" },
+    cfo: { short: "CFO", title: "Financial Management", desc: "Budgets, ledger, quotes, invoices & receipts" },
+    ciso: { short: "Comms & CISO", title: "Security & Compliance", desc: "Audits, NDPR register & communications" },
+    cpo: { short: "CPO", title: "Project Delivery", desc: "Milestones, sprints & client rollouts" },
+    cmo: { short: "CMO", title: "Marketing & Pipeline", desc: "Leads, deals, campaigns & outreach" },
+    chro: { short: "CHRO", title: "People & HR", desc: "Staff roster, onboarding & leave" }
+  };
 
   function apiFetch(url, options) {
     var opts = options || {};
-    var headers = Object.assign({}, opts.headers || {});
+    var headers = Object.assign({ "X-Requested-With": "SilabsWorkspace" }, opts.headers || {});
     if (authToken) {
       headers.Authorization = "Bearer " + authToken;
     }
-    return fetch(url, Object.assign({}, opts, { headers: headers })).then(function (res) {
-      if (res.status === 401 && authToken) {
+    return fetch(url, Object.assign({ credentials: "same-origin" }, opts, { headers: headers })).then(function (res) {
+      if (res.status === 401 && (authToken || currentUser)) {
         signOutLocal("Session expired. Please sign in again.");
       }
       return res;
@@ -115,6 +336,7 @@
       authConfirm.required = true;
       setHidden(confirmWrap, false);
       authSubmit.textContent = "Create Admin & Enter Workspace →";
+      updatePasswordStrength(authPassword, setupPwMeter, true);
     } else {
       authKicker.textContent = "SILABS WORKSPACE";
       authTitle.textContent = "Sign in to Silabs Workspace";
@@ -127,6 +349,7 @@
       authConfirm.required = false;
       setHidden(confirmWrap, true);
       authSubmit.textContent = "Enter Silabs Workspace →";
+      updatePasswordStrength(authPassword, setupPwMeter, false);
     }
     if (defaultUser && !authUsername.value) {
       authUsername.value = defaultUser;
@@ -139,12 +362,39 @@
     activeTab = "overview";
     activeRoleWs = "";
     workspaceState = null;
+    prefillQuoteCustomer = null;
+    prefillRequestCustomer = "";
+    auditFilterQuery = "";
+    billingState = { documents: [], billingSettings: null, customers: [] };
+    closePrintOverlay();
+    closeConfirmDialog();
+    if (authPassword) { authPassword.value = ""; authPassword.type = "password"; }
+    if (authConfirm) { authConfirm.value = ""; }
+    if (newUserPwInput) { newUserPwInput.value = ""; newUserPwInput.type = "password"; }
+    updatePasswordStrength(authPassword, setupPwMeter, false);
+    updatePasswordStrength(newUserPwInput, newUserPwMeter, false);
+    ["panel-finance", "panel-workspace", "panel-customers", "panel-requests"].forEach(function (id) {
+      var node = document.getElementById(id);
+      if (node) { node.textContent = ""; }
+    });
+    var usersWrap = document.getElementById("users-table-wrap");
+    if (usersWrap) { usersWrap.textContent = ""; }
     setHidden(workspaceView, true);
     setHidden(logoutBtn, true);
     setHidden(userBadge, true);
     setHidden(authView, false);
     showWorkspaceMessage("", "");
     showAuthError(reason || "");
+  }
+
+  function performLogout() {
+    fetch("/api/portal/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "SilabsWorkspace" }
+    }).catch(function () {}).finally(function () {
+      signOutLocal("");
+    });
   }
 
   function hasFinanceAccess(user) {
@@ -565,17 +815,24 @@
             var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
             delBtn.type = "button";
             delBtn.addEventListener("click", function () {
-              apiFetch("/api/portal/product-shares/" + encodeURIComponent(p.id), {
-                method: "DELETE"
-              }).then(function (res) {
-                return res.json().then(function (json) { return { ok: res.ok, json: json }; });
-              }).then(function (result) {
-                if (!result.ok) {
-                  showWorkspaceMessage(result.json.error || "Could not delete share link.", "");
-                  return;
+              openConfirmDialog({
+                title: "Delete product share link?",
+                message: "Remove the custom shareable link for " + (p.name || "this product") + " from the workspace directory?",
+                confirmLabel: "Delete link",
+                onConfirm: function () {
+                  apiFetch("/api/portal/product-shares/" + encodeURIComponent(p.id), {
+                    method: "DELETE"
+                  }).then(function (res) {
+                    return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+                  }).then(function (result) {
+                    if (!result.ok) {
+                      showWorkspaceMessage(result.json.error || "Could not delete share link.", "");
+                      return;
+                    }
+                    showWorkspaceMessage("", "Custom product share link removed.");
+                    loadProductShares();
+                  });
                 }
-                showWorkspaceMessage("", "Custom product share link removed.");
-                loadProductShares();
               });
             });
             ctrlRow.appendChild(delBtn);
@@ -714,61 +971,35 @@
     var dirPanel = makePanel("Customer Directory", customers.length + " records");
     var toolbar = el("div", "finance-toolbar");
     var seg = el("div", "segmented-control");
-    [["all", "All"], ["Active", "Active"], ["Onboarding", "Onboarding"], ["Lead", "Leads"], ["Inactive", "Inactive"]].forEach(function (pair) {
-      var b = el("button", "segmented-btn" + (customerFilters.status === pair[0] ? " is-active" : ""), pair[1]);
-      b.type = "button";
-      b.addEventListener("click", function () {
-        customerFilters.status = pair[0];
-        renderCustomersView(container, customers);
+    var resultsHost = el("div");
+
+    function updateSegButtons() {
+      Array.prototype.forEach.call(seg.children, function (btnEl) {
+        if (btnEl.getAttribute("data-status") === customerFilters.status) {
+          btnEl.classList.add("is-active");
+        } else {
+          btnEl.classList.remove("is-active");
+        }
       });
-      seg.appendChild(b);
-    });
-    toolbar.appendChild(seg);
+    }
 
-    var filtersWrap = el("div", "finance-filters");
-    var prodFilter = el("select", "inline-select");
-    prodFilter.setAttribute("aria-label", "Filter by product");
-    var prodSet = {};
-    customers.forEach(function (c) { if (c.product) { prodSet[c.product] = true; } });
-    var prodOpts = [["all", "All Products"]].concat(Object.keys(prodSet).sort().map(function (k) { return [k, k]; }));
-    prodOpts.forEach(function (pair) {
-      var o = el("option", "", pair[1]);
-      o.value = pair[0];
-      if (customerFilters.product === pair[0]) { o.selected = true; }
-      prodFilter.appendChild(o);
-    });
-    prodFilter.addEventListener("change", function () {
-      customerFilters.product = prodFilter.value;
-      renderCustomersView(container, customers);
-    });
+    function renderCustomersTable() {
+      resultsHost.textContent = "";
+      var q = customerFilters.query.trim().toLowerCase();
+      var filtered = customers.filter(function (c) {
+        if (customerFilters.status !== "all" && c.status !== customerFilters.status) { return false; }
+        if (customerFilters.product !== "all" && c.product !== customerFilters.product) { return false; }
+        if (q) {
+          var hay = [c.name, c.contactName, c.email, c.phone, c.product, c.notes].join(" ").toLowerCase();
+          if (hay.indexOf(q) === -1) { return false; }
+        }
+        return true;
+      });
 
-    var searchIn = el("input", "finance-search-input");
-    searchIn.type = "search";
-    searchIn.placeholder = "Search customer, contact, email...";
-    searchIn.value = customerFilters.query;
-    searchIn.addEventListener("input", function () {
-      customerFilters.query = searchIn.value;
-      renderCustomersView(container, customers);
-    });
-    filtersWrap.appendChild(prodFilter);
-    filtersWrap.appendChild(searchIn);
-    toolbar.appendChild(filtersWrap);
-    dirPanel.appendChild(toolbar);
-
-    var q = customerFilters.query.trim().toLowerCase();
-    var filtered = customers.filter(function (c) {
-      if (customerFilters.status !== "all" && c.status !== customerFilters.status) { return false; }
-      if (customerFilters.product !== "all" && c.product !== customerFilters.product) { return false; }
-      if (q) {
-        var hay = [c.name, c.contactName, c.email, c.phone, c.product, c.notes].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) { return false; }
+      if (!filtered.length) {
+        resultsHost.appendChild(el("p", "portal-empty", "No customer records match the selected filters."));
+        return;
       }
-      return true;
-    });
-
-    if (!filtered.length) {
-      dirPanel.appendChild(el("p", "portal-empty", "No customer records match the selected filters."));
-    } else {
       var tWrap = el("div", "table-wrap");
       var table = el("table", "portal-table");
       var thead = el("thead");
@@ -786,6 +1017,10 @@
         var tr = el("tr");
         var tdName = el("td");
         tdName.appendChild(el("strong", "", c.name || ""));
+        if (c.source === "website_whatsapp" || c.source === "website_email") {
+          var srcLabel = c.source === "website_email" ? "Website enquiry · Email" : "Website enquiry · WhatsApp";
+          tdName.appendChild(el("span", "customer-subline", srcLabel));
+        }
         if (c.notes) {
           tdName.appendChild(el("span", "customer-subline", c.notes));
         }
@@ -828,6 +1063,7 @@
           var svBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Save");
           svBtn.type = "button";
           svBtn.addEventListener("click", function () {
+            setButtonBusy(svBtn, true, "Saving…");
             apiFetch("/api/portal/customers/" + encodeURIComponent(c.id), {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
@@ -841,6 +1077,8 @@
               }
               showWorkspaceMessage("", "Customer account updated.");
               loadCustomers();
+            }).finally(function () {
+              setButtonBusy(svBtn, false);
             });
           });
           var reqBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Request →");
@@ -849,23 +1087,73 @@
             prefillRequestCustomer = c.name || "";
             switchTab("requests");
           });
+          var projBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Start Project →");
+          projBtn.type = "button";
+          projBtn.addEventListener("click", function () {
+            showWorkspaceMessage("", "");
+            setButtonBusy(projBtn, true, "Starting…");
+            apiFetch("/api/portal/customers/" + encodeURIComponent(c.id) + "/handoff", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({})
+            }).then(function (res) {
+              return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+            }).then(function (result) {
+              if (!result.ok) {
+                showWorkspaceMessage(result.json.error || "Could not start project.", "");
+                return;
+              }
+              showWorkspaceMessage("", "Project started: " + (result.json.project && result.json.project.name || c.name) + ". Customer moved to Onboarding.");
+              loadCustomers();
+            }).finally(function () {
+              setButtonBusy(projBtn, false);
+            });
+          });
+          var quoteBtn = null;
+          if (hasFinanceAccess(currentUser) || (currentUser && currentUser.workspaceRole === "cmo")) {
+            quoteBtn = el("button", "portal-btn portal-btn-primary portal-btn-sm", "Quote →");
+            quoteBtn.type = "button";
+            quoteBtn.addEventListener("click", function () {
+              prefillQuoteCustomer = c;
+              if (standaloneWs) {
+                window.location.href = "/portal/workspaces/cfo/";
+                return;
+              }
+              if (hasFinanceAccess(currentUser)) {
+                switchTab("finance");
+              } else {
+                prefillRequestCustomer = c.name || "";
+                showWorkspaceMessage("", "Opened Role Requests so CFO can issue the quote for " + c.name + ".");
+                switchTab("requests");
+              }
+            });
+          }
           var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
           delBtn.type = "button";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/customers/" + encodeURIComponent(c.id), {
-              method: "DELETE"
-            }).then(function (res) {
-              if (!res.ok) {
-                showWorkspaceMessage("Could not remove customer.", "");
-                return;
+            openConfirmDialog({
+              title: "Remove customer account?",
+              message: "Delete " + (c.name || "this customer") + " from the customer directory? Linked invoices or projects are preserved.",
+              confirmLabel: "Remove customer",
+              onConfirm: function () {
+                apiFetch("/api/portal/customers/" + encodeURIComponent(c.id), {
+                  method: "DELETE"
+                }).then(function (res) {
+                  if (!res.ok) {
+                    showWorkspaceMessage("Could not remove customer.", "");
+                    return;
+                  }
+                  showWorkspaceMessage("", "Customer removed.");
+                  loadCustomers();
+                });
               }
-              showWorkspaceMessage("", "Customer removed.");
-              loadCustomers();
             });
           });
           cell.appendChild(stSel);
           cell.appendChild(owSel);
           cell.appendChild(svBtn);
+          if (quoteBtn) { cell.appendChild(quoteBtn); }
+          cell.appendChild(projBtn);
           cell.appendChild(reqBtn);
           cell.appendChild(delBtn);
         } else {
@@ -883,14 +1171,62 @@
       });
       table.appendChild(tbody);
       tWrap.appendChild(table);
-      dirPanel.appendChild(tWrap);
+      resultsHost.appendChild(tWrap);
     }
+
+    [["all", "All"], ["Active", "Active"], ["Onboarding", "Onboarding"], ["Lead", "Leads"], ["Inactive", "Inactive"]].forEach(function (pair) {
+      var b = el("button", "segmented-btn" + (customerFilters.status === pair[0] ? " is-active" : ""), pair[1]);
+      b.type = "button";
+      b.setAttribute("data-status", pair[0]);
+      b.addEventListener("click", function () {
+        customerFilters.status = pair[0];
+        updateSegButtons();
+        renderCustomersTable();
+      });
+      seg.appendChild(b);
+    });
+    toolbar.appendChild(seg);
+
+    var filtersWrap = el("div", "finance-filters");
+    var prodFilter = el("select", "inline-select");
+    prodFilter.setAttribute("aria-label", "Filter by product");
+    var prodSet = {};
+    customers.forEach(function (c) { if (c.product) { prodSet[c.product] = true; } });
+    var prodOpts = [["all", "All Products"]].concat(Object.keys(prodSet).sort().map(function (k) { return [k, k]; }));
+    prodOpts.forEach(function (pair) {
+      var o = el("option", "", pair[1]);
+      o.value = pair[0];
+      if (customerFilters.product === pair[0]) { o.selected = true; }
+      prodFilter.appendChild(o);
+    });
+    prodFilter.addEventListener("change", function () {
+      customerFilters.product = prodFilter.value;
+      renderCustomersTable();
+    });
+
+    var searchIn = el("input", "finance-search-input");
+    searchIn.type = "search";
+    searchIn.placeholder = "Search customer, contact, email...";
+    searchIn.value = customerFilters.query;
+    searchIn.addEventListener("input", function () {
+      customerFilters.query = searchIn.value;
+      renderCustomersTable();
+    });
+    filtersWrap.appendChild(prodFilter);
+    filtersWrap.appendChild(searchIn);
+    toolbar.appendChild(filtersWrap);
+    dirPanel.appendChild(toolbar);
+    dirPanel.appendChild(resultsHost);
+    renderCustomersTable();
     container.appendChild(dirPanel);
   }
 
   function loadCustomers() {
     var container = document.getElementById("panel-customers");
     if (!container) { return Promise.resolve(); }
+    if (!container.children.length) {
+      renderSkeleton(container, "Customers & Client Directory", "Loading client records...");
+    }
     return apiFetch("/api/portal/customers").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -1001,9 +1337,17 @@
     [["all", "All"], ["assigned", "Assigned to Me"], ["sent", "Sent by Me"], ["open", "Open / Review"], ["done", "Completed"]].forEach(function (pair) {
       var b = el("button", "segmented-btn" + (requestFilters.scope === pair[0] ? " is-active" : ""), pair[1]);
       b.type = "button";
+      b.setAttribute("data-scope", pair[0]);
       b.addEventListener("click", function () {
         requestFilters.scope = pair[0];
-        renderRequestsView(container, requestsList, customerNames);
+        Array.prototype.forEach.call(seg.children, function (btnEl) {
+          if (btnEl.getAttribute("data-scope") === requestFilters.scope) {
+            btnEl.classList.add("is-active");
+          } else {
+            btnEl.classList.remove("is-active");
+          }
+        });
+        renderRequestsCards();
       });
       seg.appendChild(b);
     });
@@ -1020,7 +1364,7 @@
     });
     roleSel.addEventListener("change", function () {
       requestFilters.role = roleSel.value;
-      renderRequestsView(container, requestsList, customerNames);
+      renderRequestsCards();
     });
 
     var searchIn = el("input", "finance-search-input");
@@ -1029,31 +1373,35 @@
     searchIn.value = requestFilters.query;
     searchIn.addEventListener("input", function () {
       requestFilters.query = searchIn.value;
-      renderRequestsView(container, requestsList, customerNames);
+      renderRequestsCards();
     });
     filtersWrap.appendChild(roleSel);
     filtersWrap.appendChild(searchIn);
     toolbar.appendChild(filtersWrap);
     listPanel.appendChild(toolbar);
 
-    var q = requestFilters.query.trim().toLowerCase();
-    var filtered = requestsList.filter(function (r) {
-      if (requestFilters.scope === "assigned" && r.toRole !== myRole) { return false; }
-      if (requestFilters.scope === "sent" && r.fromRole !== myRole && (!currentUser || r.fromUserId !== currentUser.id)) { return false; }
-      if (requestFilters.scope === "open" && r.status !== "Open" && r.status !== "In Review") { return false; }
-      if (requestFilters.scope === "done" && r.status !== "Completed" && r.status !== "Approved") { return false; }
-      if (requestFilters.role !== "all" && r.toRole !== requestFilters.role && r.fromRole !== requestFilters.role) { return false; }
-      if (q) {
-        var hay = [r.title, r.description, r.customerName, r.resolutionNote, r.fromUser, r.category].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) { return false; }
-      }
-      return true;
-    });
-
     var reqListWrap = el("div", "request-list");
-    if (!filtered.length) {
-      reqListWrap.appendChild(el("p", "portal-empty", "No portal requests match the selected filters."));
-    } else {
+
+    function renderRequestsCards() {
+      reqListWrap.textContent = "";
+      var q = requestFilters.query.trim().toLowerCase();
+      var filtered = requestsList.filter(function (r) {
+        if (requestFilters.scope === "assigned" && r.toRole !== myRole) { return false; }
+        if (requestFilters.scope === "sent" && r.fromRole !== myRole && (!currentUser || r.fromUserId !== currentUser.id)) { return false; }
+        if (requestFilters.scope === "open" && r.status !== "Open" && r.status !== "In Review") { return false; }
+        if (requestFilters.scope === "done" && r.status !== "Completed" && r.status !== "Approved") { return false; }
+        if (requestFilters.role !== "all" && r.toRole !== requestFilters.role && r.fromRole !== requestFilters.role) { return false; }
+        if (q) {
+          var hay = [r.title, r.description, r.customerName, r.resolutionNote, r.fromUser, r.category].join(" ").toLowerCase();
+          if (hay.indexOf(q) === -1) { return false; }
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        reqListWrap.appendChild(el("p", "portal-empty", "No portal requests match the selected filters."));
+        return;
+      }
       filtered.forEach(function (r) {
         var isAssignedOpen = r.toRole === myRole && (r.status === "Open" || r.status === "In Review");
         var card = el("article", "request-card" + (isAssignedOpen ? " is-assigned" : ""));
@@ -1116,6 +1464,7 @@
             updBtn.type = "button";
             updBtn.addEventListener("click", function () {
               showWorkspaceMessage("", "");
+              setButtonBusy(updBtn, true, "Saving…");
               apiFetch("/api/portal/requests/" + encodeURIComponent(r.id), {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
@@ -1129,6 +1478,8 @@
                 }
                 showWorkspaceMessage("", "Request updated (" + stSel.value + ").");
                 loadRequests();
+              }).finally(function () {
+                setButtonBusy(updBtn, false);
               });
             });
             ctrl.appendChild(noteIn);
@@ -1140,15 +1491,22 @@
             var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
             delBtn.type = "button";
             delBtn.addEventListener("click", function () {
-              apiFetch("/api/portal/requests/" + encodeURIComponent(r.id), {
-                method: "DELETE"
-              }).then(function (res) {
-                if (!res.ok) {
-                  showWorkspaceMessage("Could not remove request.", "");
-                  return;
+              openConfirmDialog({
+                title: "Delete portal request?",
+                message: "Remove \"" + (r.title || "this request") + "\" permanently?",
+                confirmLabel: "Delete request",
+                onConfirm: function () {
+                  apiFetch("/api/portal/requests/" + encodeURIComponent(r.id), {
+                    method: "DELETE"
+                  }).then(function (res) {
+                    if (!res.ok) {
+                      showWorkspaceMessage("Could not remove request.", "");
+                      return;
+                    }
+                    showWorkspaceMessage("", "Portal request removed.");
+                    loadRequests();
+                  });
                 }
-                showWorkspaceMessage("", "Portal request removed.");
-                loadRequests();
               });
             });
             ctrl.appendChild(delBtn);
@@ -1158,12 +1516,17 @@
         reqListWrap.appendChild(card);
       });
     }
+
+    renderRequestsCards();
     listPanel.appendChild(reqListWrap);
     container.appendChild(listPanel);
   }
 
   function loadRequests() {
     var container = document.getElementById("panel-requests");
+    if (container && activeTab === "requests" && !container.children.length) {
+      renderSkeleton(container, "Portal Requests Across Roles", "Loading cross-department requests...");
+    }
     return apiFetch("/api/portal/requests").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -1217,12 +1580,19 @@
           delBtn.className = "portal-btn portal-btn-danger portal-btn-sm";
           delBtn.textContent = "Remove";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/notices/" + encodeURIComponent(item.id), {
-              method: "DELETE"
-            }).then(function (res) {
-              if (res.ok) {
-                showWorkspaceMessage("", "Workspace notice removed.");
-                loadNotices();
+            openConfirmDialog({
+              title: "Remove team notice?",
+              message: "Remove \"" + (item.title || "this notice") + "\" for all workspace members?",
+              confirmLabel: "Remove notice",
+              onConfirm: function () {
+                apiFetch("/api/portal/notices/" + encodeURIComponent(item.id), {
+                  method: "DELETE"
+                }).then(function (res) {
+                  if (res.ok) {
+                    showWorkspaceMessage("", "Workspace notice removed.");
+                    loadNotices();
+                  }
+                });
               }
             });
           });
@@ -1411,15 +1781,22 @@
             delBtn.className = "portal-btn portal-btn-danger portal-btn-sm";
             delBtn.textContent = "Remove APK";
             delBtn.addEventListener("click", function () {
-              apiFetch("/api/portal/apks/" + encodeURIComponent(meta.id), {
-                method: "DELETE"
-              }).then(function (res) {
-                if (!res.ok) {
-                  showWorkspaceMessage("Could not remove APK.", "");
-                  return;
+              openConfirmDialog({
+                title: "Remove APK release?",
+                message: "Delete the published APK for " + (meta.name || "this app") + " from the server?",
+                confirmLabel: "Remove APK",
+                onConfirm: function () {
+                  apiFetch("/api/portal/apks/" + encodeURIComponent(meta.id), {
+                    method: "DELETE"
+                  }).then(function (res) {
+                    if (!res.ok) {
+                      showWorkspaceMessage("Could not remove APK.", "");
+                      return;
+                    }
+                    showWorkspaceMessage("", meta.name + " APK removed.");
+                    loadApks();
+                  });
                 }
-                showWorkspaceMessage("", meta.name + " APK removed.");
-                loadApks();
               });
             });
             actions.appendChild(delBtn);
@@ -1567,26 +1944,30 @@
   }
 
   function workspaceDelete(section, id) {
-    showWorkspaceMessage("", "");
-    return apiFetch("/api/portal/workspace/" + encodeURIComponent(section) + "/" + encodeURIComponent(id), {
-      method: "DELETE"
-    }).then(function (res) {
-      if (!res.ok) {
-        showWorkspaceMessage("Could not delete record.", "");
-        return;
+    openConfirmDialog({
+      title: "Delete workspace record?",
+      message: "Remove this entry from the " + section + " workspace section? This action cannot be undone.",
+      confirmLabel: "Delete record",
+      onConfirm: function () {
+        showWorkspaceMessage("", "");
+        apiFetch("/api/portal/workspace/" + encodeURIComponent(section) + "/" + encodeURIComponent(id), {
+          method: "DELETE"
+        }).then(function (res) {
+          if (!res.ok) {
+            showWorkspaceMessage("Could not delete record.", "");
+            return;
+          }
+          showWorkspaceMessage("", "Workspace record removed.");
+          reloadActiveWorkspaceView();
+        });
       }
-      showWorkspaceMessage("", "Workspace record removed.");
-      reloadActiveWorkspaceView();
     });
   }
 
   function loadFinancialWorkspace() {
     var container = document.getElementById("panel-finance");
     if (container && !workspaceState) {
-      container.textContent = "";
-      var loadingPanel = makePanel("Financial Management", "Loading budgets, expense logs, and cash flow charts...");
-      loadingPanel.appendChild(el("p", "portal-empty", "Fetching latest ledger and budget figures..."));
-      container.appendChild(loadingPanel);
+      renderSkeleton(container, "Financial Management", "Loading budgets, expense logs, and cash flow charts...");
     }
     return apiFetch("/api/portal/workspace").then(function (res) {
       if (!res.ok) { return null; }
@@ -1602,6 +1983,10 @@
   }
 
   function loadRoleWorkspace() {
+    var container = document.getElementById("panel-workspace");
+    if (container && !workspaceState) {
+      renderSkeleton(container, "Role Workspace", "Loading department tools and records...");
+    }
     return apiFetch("/api/portal/workspace").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -1651,7 +2036,40 @@
     }
     container.appendChild(top);
 
-    if (allowed.length > 1) {
+    if (standaloneWs) {
+      var banner = el("div", "ws-standalone-banner");
+      banner.appendChild(el("span", "", "Autonomous Workspace Folder: /portal/workspaces/" + activeRoleWs + "/"));
+      var linkRow = el("div", "ws-standalone-links");
+      var hubLink = el("a", "portal-btn portal-btn-light portal-btn-sm", "← Main Portal Hub");
+      hubLink.href = "/portal/";
+      linkRow.appendChild(hubLink);
+      allowed.forEach(function (wsKey) {
+        if (wsKey === activeRoleWs) { return; }
+        var rMeta = WORKSPACE_FOLDER_META[wsKey];
+        var a = el("a", "role-switch-btn", (rMeta && rMeta.short) || wsKey.toUpperCase());
+        a.href = "/portal/workspaces/" + wsKey + "/";
+        linkRow.appendChild(a);
+      });
+      banner.appendChild(linkRow);
+      container.appendChild(banner);
+    } else if (allowed.length > 0) {
+      var folderPanel = makePanel("Autonomous Executive Workspace Folders", "Open any authorized role in its own workspace folder");
+      var folderGrid = el("div", "ws-folder-grid");
+      allowed.forEach(function (wsKey) {
+        var rMeta = WORKSPACE_FOLDER_META[wsKey] || { short: wsKey.toUpperCase(), title: wsKey.toUpperCase(), desc: "" };
+        var card = el("a", "ws-folder-card" + (activeRoleWs === wsKey ? " is-current" : ""));
+        card.href = "/portal/workspaces/" + wsKey + "/";
+        card.appendChild(el("span", "ws-folder-kicker", rMeta.short));
+        card.appendChild(el("h3", "", rMeta.title));
+        card.appendChild(el("p", "", rMeta.desc));
+        card.appendChild(el("span", "ws-folder-path", "/portal/workspaces/" + wsKey + "/ ↗"));
+        folderGrid.appendChild(card);
+      });
+      folderPanel.appendChild(folderGrid);
+      container.appendChild(folderPanel);
+    }
+
+    if (!standaloneWs && allowed.length > 1) {
       var switcher = el("nav", "role-switcher");
       switcher.setAttribute("aria-label", "Switch role workspace");
       allowed.forEach(function (wsKey) {
@@ -1746,32 +2164,170 @@
     if (!auditEntries.length) {
       auditPanel.appendChild(el("p", "portal-empty", "No administrative or department actions recorded yet."));
     } else {
-      var wrap = el("div", "table-wrap");
-      var table = el("table", "portal-table");
-      var thead = el("thead");
-      var htr = el("tr");
-      ["Actor", "Role", "Action", "Target", "Time (UTC)"].forEach(function (h) { htr.appendChild(el("th", "", h)); });
-      thead.appendChild(htr);
-      table.appendChild(thead);
-      var tbody = el("tbody");
-      auditEntries.slice(0, 25).forEach(function (row) {
-        var tr = el("tr");
-        var tdA = el("td");
-        tdA.appendChild(el("strong", "", row.actor || ""));
-        var tdR = el("td");
-        tdR.appendChild(el("span", "event-pill", String(row.actorRole || "").toUpperCase()));
-        tr.appendChild(tdA);
-        tr.appendChild(tdR);
-        tr.appendChild(el("td", "", row.action || ""));
-        tr.appendChild(el("td", "", row.target || ""));
-        tr.appendChild(el("td", "", String(row.timestamp || "").slice(0, 19)));
-        tbody.appendChild(tr);
+      var filterRow = el("div", "audit-filter-row");
+      var filterInput = el("input", "audit-filter-input");
+      filterInput.type = "search";
+      filterInput.placeholder = "Filter audit log by actor, role, action, or target...";
+      filterInput.setAttribute("aria-label", "Filter audit log");
+      filterInput.value = auditFilterQuery;
+      var countLabel = el("span", "notice-meta", "");
+      filterRow.appendChild(filterInput);
+      filterRow.appendChild(countLabel);
+      auditPanel.appendChild(filterRow);
+
+      var auditHost = el("div");
+      auditPanel.appendChild(auditHost);
+
+      function renderAuditRows() {
+        auditHost.textContent = "";
+        var aq = auditFilterQuery.trim().toLowerCase();
+        var filtered = auditEntries.filter(function (row) {
+          if (!aq) { return true; }
+          var hay = [row.actor, row.actorRole, row.action, row.target, row.timestamp].join(" ").toLowerCase();
+          return hay.indexOf(aq) !== -1;
+        });
+        countLabel.textContent = filtered.length + " matching event" + (filtered.length === 1 ? "" : "s");
+        if (!filtered.length) {
+          auditHost.appendChild(el("p", "portal-empty", "No audit events match your filter."));
+          return;
+        }
+        var wrap = el("div", "table-wrap");
+        var table = el("table", "portal-table");
+        var thead = el("thead");
+        var htr = el("tr");
+        ["Actor", "Role", "Action", "Target", "Time (UTC)"].forEach(function (h) { htr.appendChild(el("th", "", h)); });
+        thead.appendChild(htr);
+        table.appendChild(thead);
+        var tbody = el("tbody");
+        filtered.slice(0, 40).forEach(function (row) {
+          var tr = el("tr");
+          var tdA = el("td");
+          tdA.appendChild(el("strong", "", row.actor || ""));
+          var tdR = el("td");
+          tdR.appendChild(el("span", "event-pill", String(row.actorRole || "").toUpperCase()));
+          tr.appendChild(tdA);
+          tr.appendChild(tdR);
+          tr.appendChild(el("td", "", row.action || ""));
+          tr.appendChild(el("td", "", row.target || ""));
+          tr.appendChild(el("td", "", String(row.timestamp || "").slice(0, 19)));
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        auditHost.appendChild(wrap);
+      }
+
+      filterInput.addEventListener("input", function () {
+        auditFilterQuery = filterInput.value;
+        renderAuditRows();
       });
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      auditPanel.appendChild(wrap);
+      renderAuditRows();
     }
     container.appendChild(auditPanel);
+    renderWorkspaceStandardsPanel(container);
+  }
+
+  function renderWorkspaceStandardsPanel(container) {
+    var panel = makePanel("Workspace Uniformity Standards", "Shared design, session, and folder contract across all 8 executive workspaces");
+    var toolbar = el("div", "dir-actions");
+    toolbar.style.marginBottom = "12px";
+    var recheckBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Re-check all 8 folders");
+    recheckBtn.type = "button";
+    var copyCmdBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Copy check command");
+    copyCmdBtn.type = "button";
+    copyCmdBtn.addEventListener("click", function () {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText("npm run check:workspaces").then(function () {
+          copyCmdBtn.textContent = "Copied!";
+          setTimeout(function () { copyCmdBtn.textContent = "Copy check command"; }, 1800);
+        }).catch(function () {});
+      }
+    });
+    var syncCmdBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Copy shell sync command");
+    syncCmdBtn.type = "button";
+    syncCmdBtn.addEventListener("click", function () {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText("node portal/workspaces/check-workspaces.mjs --sync-shell").then(function () {
+          syncCmdBtn.textContent = "Copied!";
+          setTimeout(function () { syncCmdBtn.textContent = "Copy shell sync command"; }, 1800);
+        }).catch(function () {});
+      }
+    });
+    var summaryText = el("span", "notice-meta", "Checking executive workspace folders...");
+    toolbar.appendChild(recheckBtn);
+    toolbar.appendChild(copyCmdBtn);
+    toolbar.appendChild(syncCmdBtn);
+    toolbar.appendChild(summaryText);
+    panel.appendChild(toolbar);
+
+    var body = el("div", "");
+    panel.appendChild(body);
+    container.appendChild(panel);
+
+    function loadReport() {
+      summaryText.textContent = "Checking executive workspace folders...";
+      apiFetch("/api/portal/workspace-standards").then(function (res) {
+        if (!res.ok) { throw new Error("Failed"); }
+        return res.json();
+      }).then(function (report) {
+        while (body.firstChild) { body.removeChild(body.firstChild); }
+        summaryText.textContent = "Standard v" + (report.standardVersion || "1.0.0") + " · " + String(report.compliantCount || 0) + "/" + String(report.totalWorkspaces || 8) + " compliant";
+        var wrap = el("div", "table-wrap");
+        var table = el("table", "portal-table");
+        var thead = el("thead");
+        var htr = el("tr");
+        ["Role / Folder", "Owner", "Build Status", "Uniformity", "Notes / Issues", "Open"].forEach(function (h) {
+          htr.appendChild(el("th", "", h));
+        });
+        thead.appendChild(htr);
+        table.appendChild(thead);
+        var tbody = el("tbody");
+        (report.workspaces || []).forEach(function (ws) {
+          var tr = el("tr");
+          var tdRole = el("td");
+          tdRole.appendChild(el("strong", "", ws.short || ws.id));
+          tdRole.appendChild(el("span", "customer-subline", "/portal/workspaces/" + ws.id + "/"));
+          tr.appendChild(tdRole);
+
+          tr.appendChild(el("td", "", ws.owner || "—"));
+
+          var tdBuild = el("td");
+          tdBuild.appendChild(el("span", "event-pill", String(ws.status || "building").toUpperCase() + (ws.standardVersion ? " · v" + ws.standardVersion : "")));
+          tr.appendChild(tdBuild);
+
+          var tdComp = el("td");
+          tdComp.appendChild(el("span", "share-status-text " + (ws.compliant ? "is-active-state" : "is-paused-state"), ws.compliant ? "Aligned (" + ws.passedCount + " ok)" : "Drift (" + ws.issueCount + ")"));
+          tr.appendChild(tdComp);
+
+          var tdNotes = el("td");
+          if (ws.compliant) {
+            tdNotes.appendChild(el("span", "notice-meta", "Matches shared design, login & security rules."));
+          } else {
+            (ws.issues || []).forEach(function (iss) {
+              tdNotes.appendChild(el("div", "notice-meta", iss.code + ": " + iss.message));
+            });
+          }
+          tr.appendChild(tdNotes);
+
+          var tdOpen = el("td");
+          if (/^[a-z]+$/.test(String(ws.id || ""))) {
+            var openLink = el("a", "portal-btn portal-btn-light portal-btn-sm", "Open ↗");
+            openLink.href = "/portal/workspaces/" + ws.id + "/";
+            tdOpen.appendChild(openLink);
+          }
+          tr.appendChild(tdOpen);
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        body.appendChild(wrap);
+      }).catch(function () {
+        summaryText.textContent = "Could not load workspace standards check.";
+      });
+    }
+
+    recheckBtn.addEventListener("click", loadReport);
+    loadReport();
   }
 
   function renderCeoWorkspace(container, execList, summary, canEdit) {
@@ -1850,11 +2406,13 @@
     });
     listPanel.appendChild(listWrap);
     container.appendChild(listPanel);
+    renderWorkspaceStandardsPanel(container);
   }
 
   function csvCell(val) {
-    var s = String(val === undefined || val === null ? "" : val).replace(/"/g, '""');
-    return '"' + s + '"';
+    var s = String(val === undefined || val === null ? "" : val);
+    if (/^[=+\-@\t\r]/.test(s)) { s = "'" + s; }
+    return '"' + s.replace(/"/g, '""') + '"';
   }
 
   function exportLedgerCsv(rows) {
@@ -2343,6 +2901,486 @@
 
     renderLedgerRows();
     container.appendChild(ledgerPanel);
+
+    var docsMount = el("div");
+    docsMount.id = "branded-docs-mount";
+    container.appendChild(docsMount);
+    loadBrandedDocuments(docsMount, canEdit);
+  }
+
+  function docTypeTitle(type) {
+    if (type === "invoice") { return "INVOICE"; }
+    if (type === "receipt") { return "PAYMENT RECEIPT"; }
+    return "QUOTATION";
+  }
+
+  function openPrintPreview(doc, settings) {
+    var overlay = document.getElementById("print-doc-overlay");
+    if (!overlay) { return; }
+    overlay.textContent = "";
+    var bs = settings || billingState.billingSettings || {};
+
+    var toolbar = el("div", "print-toolbar");
+    toolbar.appendChild(el("strong", "", docTypeTitle(doc.type) + " · " + (doc.docNumber || "")));
+    var tbActions = el("div", "user-actions-cell");
+    var printBtn = el("button", "portal-btn portal-btn-primary portal-btn-sm", "Print / Save as PDF");
+    printBtn.type = "button";
+    printBtn.addEventListener("click", function () { window.print(); });
+    var closeBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", closePrintOverlay);
+    tbActions.appendChild(printBtn);
+    tbActions.appendChild(closeBtn);
+    toolbar.appendChild(tbActions);
+    overlay.appendChild(toolbar);
+
+    var sheet = el("article", "print-sheet");
+
+    var head = el("header", "ps-header");
+    var brand = el("div", "ps-brand");
+    var logo = document.createElement("img");
+    logo.src = "/assets/silabs-official.webp";
+    logo.alt = bs.companyName || "Silabs And Co Technologies Ltd";
+    brand.appendChild(logo);
+    var brandTxt = el("div");
+    brandTxt.appendChild(el("h2", "", bs.companyName || "Silabs And Co Technologies Ltd"));
+    brandTxt.appendChild(el("p", "", [bs.tagline || "Technology for Everyone", bs.domain || "https://silabs.com.ng"].join(" · ")));
+    var contactLine = [bs.email, bs.phone, bs.tin ? ("TIN: " + bs.tin) : ""].filter(Boolean).join(" · ");
+    if (contactLine) { brandTxt.appendChild(el("p", "", contactLine)); }
+    brand.appendChild(brandTxt);
+
+    var meta = el("div", "ps-doc-meta");
+    meta.appendChild(el("div", "ps-doc-type", docTypeTitle(doc.type)));
+    meta.appendChild(el("div", "ps-doc-num", doc.docNumber || ""));
+    meta.appendChild(el("div", "ps-status", doc.status || "Draft"));
+    head.appendChild(brand);
+    head.appendChild(meta);
+    sheet.appendChild(head);
+
+    var parties = el("section", "ps-parties");
+    var billTo = el("div", "ps-party-box");
+    billTo.appendChild(el("h4", "", doc.type === "receipt" ? "Received From" : "Bill To"));
+    billTo.appendChild(el("p", "", doc.customerName || ""));
+    if (doc.customerContact && doc.customerContact !== doc.customerName) {
+      billTo.appendChild(el("p", "", "Attn: " + doc.customerContact));
+    }
+    if (doc.customerEmail) { billTo.appendChild(el("p", "", doc.customerEmail)); }
+    if (doc.customerPhone) { billTo.appendChild(el("p", "", doc.customerPhone)); }
+
+    var dates = el("div", "ps-party-box");
+    dates.appendChild(el("h4", "", "Document Details"));
+    dates.appendChild(el("p", "", "Issue Date: " + (doc.issueDate || "")));
+    dates.appendChild(el("p", "", (doc.type === "receipt" ? "Payment Date: " : "Valid / Due Date: ") + (doc.dueDate || "")));
+    dates.appendChild(el("p", "", "Currency: Nigerian Naira (₦ NGN)"));
+    if (bs.address) { dates.appendChild(el("p", "", "From: " + bs.address)); }
+    parties.appendChild(billTo);
+    parties.appendChild(dates);
+    sheet.appendChild(parties);
+
+    var table = el("table", "ps-table");
+    var thead = el("thead");
+    var htr = el("tr");
+    ["Description", "Qty", "Unit Price (₦)", "Amount (₦)"].forEach(function (label, idx) {
+      htr.appendChild(el("th", idx > 0 ? "text-right" : "", label));
+    });
+    thead.appendChild(htr);
+    table.appendChild(thead);
+    var tbody = el("tbody");
+    (doc.items || []).forEach(function (it) {
+      var tr = el("tr");
+      var lineTotal = Math.round(Number(it.qty || 1) * Number(it.unitPrice || 0));
+      tr.appendChild(el("td", "", it.description || ""));
+      tr.appendChild(el("td", "text-right", String(it.qty || 1)));
+      tr.appendChild(el("td", "text-right", formatNgn(it.unitPrice || 0)));
+      tr.appendChild(el("td", "text-right", formatNgn(lineTotal)));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    sheet.appendChild(table);
+
+    var summaryGrid = el("section", "ps-summary-grid");
+    var bankBox = el("div", "ps-bank-box");
+    bankBox.appendChild(el("h4", "", doc.type === "receipt" ? "Payment Confirmation" : "Bank Transfer Details"));
+    if (bs.bankName || bs.accountNumber) {
+      if (bs.bankName) { bankBox.appendChild(el("p", "", "Bank: " + bs.bankName)); }
+      if (bs.accountName) { bankBox.appendChild(el("p", "", "Account Name: " + bs.accountName)); }
+      if (bs.accountNumber) { bankBox.appendChild(el("p", "", "Account Number: " + bs.accountNumber)); }
+      if (bs.sortCode) { bankBox.appendChild(el("p", "", "Sort Code / Routing: " + bs.sortCode)); }
+    } else {
+      bankBox.appendChild(el("p", "", "Update your company bank details in Billing Settings to display transfer instructions here."));
+    }
+    if (bs.paymentNote) {
+      bankBox.appendChild(el("p", "", bs.paymentNote));
+    }
+
+    var totals = el("div", "ps-totals");
+    var subRow = el("div", "ps-total-row");
+    subRow.appendChild(el("span", "", "Subtotal"));
+    subRow.appendChild(el("strong", "", formatNgn(doc.subtotal || 0)));
+    totals.appendChild(subRow);
+    if (doc.vatEnabled) {
+      var vatRow = el("div", "ps-total-row");
+      vatRow.appendChild(el("span", "", "VAT (" + String(doc.vatRate !== undefined ? doc.vatRate : 7.5) + "%)"));
+      vatRow.appendChild(el("strong", "", formatNgn(doc.vatAmount || 0)));
+      totals.appendChild(vatRow);
+    }
+    var grandRow = el("div", "ps-total-row is-grand");
+    grandRow.appendChild(el("span", "", doc.type === "receipt" ? "Amount Paid" : "Total Due"));
+    grandRow.appendChild(el("span", "", formatNgn(doc.total || 0)));
+    totals.appendChild(grandRow);
+
+    summaryGrid.appendChild(bankBox);
+    summaryGrid.appendChild(totals);
+    sheet.appendChild(summaryGrid);
+
+    if (doc.notes) {
+      sheet.appendChild(el("p", "ps-notes", "Notes: " + doc.notes));
+    }
+
+    var footer = el("footer", "ps-footer");
+    footer.appendChild(el("div", "", "Issued by " + (bs.companyName || "Silabs And Co Technologies Ltd") + " · " + (bs.domain || "https://silabs.com.ng")));
+    var sig = el("div", "ps-sig");
+    sig.appendChild(el("div", "ps-sig-line"));
+    sig.appendChild(el("div", "", "Authorized Signatory"));
+    footer.appendChild(sig);
+    sheet.appendChild(footer);
+
+    overlay.appendChild(sheet);
+    overlay.classList.remove("hidden");
+  }
+
+  function loadBrandedDocuments(mount, canEdit) {
+    if (!mount) { return Promise.resolve(); }
+    return apiFetch("/api/portal/documents").then(function (res) {
+      if (!res.ok) { return null; }
+      return res.json();
+    }).then(function (data) {
+      if (!data) { return; }
+      billingState = {
+        documents: data.documents || [],
+        billingSettings: data.billingSettings || {},
+        customers: data.customers || []
+      };
+      renderBrandedDocuments(mount, canEdit);
+    });
+  }
+
+  function renderBrandedDocuments(mount, canEdit) {
+    mount.textContent = "";
+    var docs = billingState.documents || [];
+    var bs = billingState.billingSettings || {};
+    var customers = billingState.customers || [];
+
+    if (canEdit) {
+      var builderPanel = makePanel("Quotes, Invoices & Receipts Builder", "Auto-numbered · Branded A4 PDF print · Optional " + String(bs.vatRate || 7.5) + "% VAT");
+      var form = el("form", "portal-form");
+      var pre = prefillQuoteCustomer;
+      prefillQuoteCustomer = null;
+
+      var topGrid = el("div", "portal-form-grid");
+      var dType = makeSelectField("Document Type", "docType", [
+        ["quote", "Quotation (QT)"],
+        ["invoice", "Invoice (INV)"],
+        ["receipt", "Payment Receipt (RCP)"]
+      ], "quote");
+      var custOpts = [["", "— Custom / Enter manually —"]].concat(customers.map(function (c) { return [c.id, c.name]; }));
+      var dCustPick = makeSelectField("Link Customer (Optional)", "customerPick", custOpts, pre ? (pre.id || "") : "");
+      var dCustName = makeInputField("Client / Organization", "customerName", "text", { required: true, maxLength: 100, value: pre ? (pre.name || "") : "", placeholder: "e.g. Royal Crest Suites" });
+      var dCustEmail = makeInputField("Client Email", "customerEmail", "email", { maxLength: 100, value: pre ? (pre.email || "") : "", placeholder: "ops@client.ng" });
+      var dCustPhone = makeInputField("Client Phone", "customerPhone", "text", { maxLength: 40, value: pre ? (pre.phone || "") : "", placeholder: "+234 803..." });
+      var todayStr = new Date().toISOString().slice(0, 10);
+      var dueStr = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      var dIssue = makeInputField("Issue Date", "issueDate", "date", { value: todayStr });
+      var dDue = makeInputField("Valid / Due Date", "dueDate", "date", { value: dueStr });
+      var dNotes = makeInputField("Terms / Notes", "docNotes", "textarea", { rows: 2, maxLength: 360, placeholder: "Payment timeline, scope, or delivery milestones..." });
+
+      [dType, dCustPick, dCustName, dCustEmail, dCustPhone, dIssue, dDue].forEach(function (f) { topGrid.appendChild(f.label); });
+      form.appendChild(topGrid);
+
+      var lineItemsData = [{
+        description: pre ? ((pre.product || "Digital Solution") + " — Delivery & Setup") : "",
+        qty: 1,
+        unitPrice: pre ? Math.max(0, Number(pre.accountValue || 0)) : 0
+      }];
+      var itemsWrap = el("div", "doc-line-items");
+      var vatCheck = document.createElement("input");
+      vatCheck.type = "checkbox";
+      vatCheck.checked = true;
+      var vatLabel = el("label", "doc-vat-toggle");
+      vatLabel.appendChild(vatCheck);
+      vatLabel.appendChild(el("span", "", "Apply " + String(bs.vatRate !== undefined ? bs.vatRate : 7.5) + "% Nigeria VAT"));
+
+      var totalsBar = el("div", "doc-totals-bar");
+      function refreshTotals() {
+        var sub = lineItemsData.reduce(function (acc, it) {
+          return acc + (Math.max(0, Number(it.qty || 0)) * Math.max(0, Number(it.unitPrice || 0)));
+        }, 0);
+        sub = Math.round(sub);
+        var rate = vatCheck.checked ? Number(bs.vatRate !== undefined ? bs.vatRate : 7.5) : 0;
+        var vat = vatCheck.checked ? Math.round(sub * (rate / 100)) : 0;
+        totalsBar.textContent = "";
+        totalsBar.appendChild(el("span", "", "Subtotal: " + formatNgn(sub) + (vatCheck.checked ? (" · VAT (" + rate + "%): " + formatNgn(vat)) : " · VAT Exempt")));
+        totalsBar.appendChild(el("strong", "", "Total: " + formatNgn(sub + vat)));
+      }
+
+      function renderLineInputs() {
+        itemsWrap.textContent = "";
+        lineItemsData.forEach(function (it, idx) {
+          var row = el("div", "doc-line-row");
+          var descIn = document.createElement("input");
+          descIn.type = "text";
+          descIn.placeholder = "Item / deliverable description";
+          descIn.value = it.description;
+          descIn.addEventListener("input", function () { it.description = descIn.value; });
+
+          var qtyIn = document.createElement("input");
+          qtyIn.type = "number";
+          qtyIn.min = "0.01";
+          qtyIn.step = "0.01";
+          qtyIn.value = String(it.qty);
+          qtyIn.addEventListener("input", function () { it.qty = Number(qtyIn.value || 1); refreshTotals(); });
+
+          var priceIn = document.createElement("input");
+          priceIn.type = "number";
+          priceIn.min = "0";
+          priceIn.placeholder = "Unit Price (₦)";
+          priceIn.value = it.unitPrice ? String(it.unitPrice) : "";
+          priceIn.addEventListener("input", function () { it.unitPrice = Number(priceIn.value || 0); refreshTotals(); });
+
+          var rmBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "×");
+          rmBtn.type = "button";
+          rmBtn.disabled = lineItemsData.length <= 1;
+          rmBtn.addEventListener("click", function () {
+            if (lineItemsData.length <= 1) { return; }
+            lineItemsData.splice(idx, 1);
+            renderLineInputs();
+            refreshTotals();
+          });
+
+          row.appendChild(descIn);
+          row.appendChild(qtyIn);
+          row.appendChild(priceIn);
+          row.appendChild(rmBtn);
+          itemsWrap.appendChild(row);
+        });
+      }
+
+      dCustPick.input.addEventListener("change", function () {
+        var found = customers.filter(function (c) { return c.id === dCustPick.input.value; })[0];
+        if (!found) { return; }
+        dCustName.input.value = found.name || "";
+        dCustEmail.input.value = found.email || "";
+        dCustPhone.input.value = found.phone || "";
+        if (!lineItemsData[0].description) {
+          lineItemsData[0].description = (found.product || "Digital Solution") + " — Delivery & Setup";
+          if (!lineItemsData[0].unitPrice && found.accountValue) {
+            lineItemsData[0].unitPrice = Number(found.accountValue);
+          }
+          renderLineInputs();
+          refreshTotals();
+        }
+      });
+
+      vatCheck.addEventListener("change", refreshTotals);
+      var addLineBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "+ Add Line Item");
+      addLineBtn.type = "button";
+      addLineBtn.addEventListener("click", function () {
+        lineItemsData.push({ description: "", qty: 1, unitPrice: 0 });
+        renderLineInputs();
+      });
+
+      form.appendChild(el("span", "notice-meta", "Line Items (Description · Qty · Unit Price in ₦ NGN)"));
+      form.appendChild(itemsWrap);
+      var helperRow = el("div", "dir-actions");
+      helperRow.appendChild(addLineBtn);
+      helperRow.appendChild(vatLabel);
+      form.appendChild(helperRow);
+      form.appendChild(totalsBar);
+      form.appendChild(dNotes.label);
+
+      var saveDocBtn = el("button", "portal-btn portal-btn-primary", "Save & Preview Printable PDF");
+      saveDocBtn.type = "submit";
+      form.appendChild(el("div")).appendChild(saveDocBtn);
+
+      renderLineInputs();
+      refreshTotals();
+
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        showWorkspaceMessage("", "");
+        var picked = customers.filter(function (c) { return c.id === dCustPick.input.value; })[0];
+        apiFetch("/api/portal/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: dType.input.value,
+            customerId: picked ? picked.id : "",
+            customerName: dCustName.input.value.trim(),
+            customerContact: picked ? (picked.contactName || "") : "",
+            customerEmail: dCustEmail.input.value.trim(),
+            customerPhone: dCustPhone.input.value.trim(),
+            issueDate: dIssue.input.value,
+            dueDate: dDue.input.value,
+            vatEnabled: vatCheck.checked,
+            items: lineItemsData,
+            notes: dNotes.input.value.trim()
+          })
+        }).then(function (res) {
+          return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+        }).then(function (result) {
+          if (!result.ok) {
+            showWorkspaceMessage(result.json.error || "Could not create document.", "");
+            return;
+          }
+          showWorkspaceMessage("", "Document " + result.json.document.docNumber + " saved.");
+          loadBrandedDocuments(mount, canEdit).then(function () {
+            openPrintPreview(result.json.document, result.json.billingSettings);
+          });
+        });
+      });
+
+      builderPanel.appendChild(form);
+      mount.appendChild(builderPanel);
+
+      var settingsPanel = makePanel("Company & Bank Payment Details", "Printed automatically on every Quote, Invoice & Receipt");
+      var sForm = el("form", "portal-form");
+      var sGrid = el("div", "portal-form-grid");
+      var sBank = makeInputField("Bank Name", "bankName", "text", { value: bs.bankName || "", placeholder: "e.g. Zenith Bank / GTBank / Access Bank" });
+      var sAcctName = makeInputField("Account Name", "accountName", "text", { value: bs.accountName || "Silabs And Co Technologies Ltd" });
+      var sAcctNo = makeInputField("Account Number", "accountNumber", "text", { value: bs.accountNumber || "", placeholder: "10-digit NUBAN" });
+      var sSort = makeInputField("Sort Code (optional)", "sortCode", "text", { value: bs.sortCode || "" });
+      var sTin = makeInputField("TIN (optional)", "tin", "text", { value: bs.tin || "", placeholder: "Tax Identification Number" });
+      var sVat = makeInputField("Default VAT (%)", "vatRate", "number", { value: bs.vatRate !== undefined ? bs.vatRate : 7.5, min: 0, max: 50, step: "0.5" });
+      var sAddr = makeInputField("Office Address", "address", "text", { value: bs.address || "Nigeria" });
+      var sNote = makeInputField("Payment Instructions", "paymentNote", "text", { value: bs.paymentNote || "", placeholder: "Please quote the document number on transfer." });
+      [sBank, sAcctName, sAcctNo, sSort, sTin, sVat, sAddr, sNote].forEach(function (f) { sGrid.appendChild(f.label); });
+      sForm.appendChild(sGrid);
+      var sBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Save Billing Details");
+      sBtn.type = "submit";
+      sForm.appendChild(el("div")).appendChild(sBtn);
+      sForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        apiFetch("/api/portal/billing-settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bankName: sBank.input.value.trim(),
+            accountName: sAcctName.input.value.trim(),
+            accountNumber: sAcctNo.input.value.trim(),
+            sortCode: sSort.input.value.trim(),
+            tin: sTin.input.value.trim(),
+            vatRate: Number(sVat.input.value || 7.5),
+            address: sAddr.input.value.trim(),
+            paymentNote: sNote.input.value.trim()
+          })
+        }).then(function (res) {
+          return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+        }).then(function (result) {
+          if (!result.ok) {
+            showWorkspaceMessage(result.json.error || "Could not save billing settings.", "");
+            return;
+          }
+          billingState.billingSettings = result.json.billingSettings;
+          showWorkspaceMessage("", "Company bank & billing details updated.");
+        });
+      });
+      settingsPanel.appendChild(sForm);
+      mount.appendChild(settingsPanel);
+    }
+
+    var listPanel = makePanel("Saved Quotes, Invoices & Receipts", docs.length + " documents");
+    if (!docs.length) {
+      listPanel.appendChild(el("p", "portal-empty", "No quotes, invoices, or receipts created yet."));
+    } else {
+      var tw = el("div", "table-wrap");
+      var tb = el("table", "portal-table");
+      var thd = el("thead");
+      var hrow = el("tr");
+      ["Number", "Type", "Client", "Issue Date", "Total (₦)", "Status", "Actions"].forEach(function (h, idx) {
+        hrow.appendChild(el("th", idx === 4 ? "text-right" : "", h));
+      });
+      thd.appendChild(hrow);
+      tb.appendChild(thd);
+      var tbd = el("tbody");
+      docs.forEach(function (d) {
+        var tr = el("tr");
+        tr.appendChild(el("td", "", d.docNumber || ""));
+        tr.appendChild(el("td", "", d.type === "invoice" ? "Invoice" : (d.type === "receipt" ? "Receipt" : "Quote")));
+        tr.appendChild(el("td", "", d.customerName || ""));
+        tr.appendChild(el("td", "", d.issueDate || ""));
+        tr.appendChild(el("td", "text-right", formatNgn(d.total || 0)));
+        var stCls = (d.status === "Paid" || d.status === "Accepted") ? "budget-ok" : (d.status === "Void" ? "budget-over" : "budget-warn");
+        var tdSt = el("td");
+        tdSt.appendChild(el("span", "budget-status-text " + stCls, d.status || "Draft"));
+        tr.appendChild(tdSt);
+
+        var tdAct = el("td");
+        var cell = el("div", "user-actions-cell");
+        var prBtn = el("button", "portal-btn portal-btn-light portal-btn-sm", "Print / PDF");
+        prBtn.type = "button";
+        prBtn.addEventListener("click", function () { openPrintPreview(d, bs); });
+        cell.appendChild(prBtn);
+
+        if (canEdit && d.type === "quote") {
+          var invBtn = el("button", "portal-btn portal-btn-primary portal-btn-sm", "→ Invoice");
+          invBtn.type = "button";
+          invBtn.addEventListener("click", function () {
+            apiFetch("/api/portal/documents/" + encodeURIComponent(d.id) + "/convert", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ toType: "invoice" })
+            }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, json: j }; }); }).then(function (res) {
+              if (!res.ok) { showWorkspaceMessage(res.json.error || "Conversion failed.", ""); return; }
+              showWorkspaceMessage("", "Created invoice " + res.json.document.docNumber + " from " + d.docNumber + ".");
+              loadBrandedDocuments(mount, canEdit);
+            });
+          });
+          cell.appendChild(invBtn);
+        }
+        if (canEdit && d.type === "invoice" && d.status !== "Paid") {
+          var rcpBtn = el("button", "portal-btn portal-btn-primary portal-btn-sm", "→ Receipt");
+          rcpBtn.type = "button";
+          rcpBtn.addEventListener("click", function () {
+            apiFetch("/api/portal/documents/" + encodeURIComponent(d.id) + "/convert", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ toType: "receipt" })
+            }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, json: j }; }); }).then(function (res) {
+              if (!res.ok) { showWorkspaceMessage(res.json.error || "Conversion failed.", ""); return; }
+              showWorkspaceMessage("", "Receipt " + res.json.document.docNumber + " issued & logged as Paid income in Cash Flow.");
+              loadFinancialWorkspace();
+            });
+          });
+          cell.appendChild(rcpBtn);
+        }
+        if (canEdit) {
+          var delBtn = el("button", "portal-btn portal-btn-danger portal-btn-sm", "Delete");
+          delBtn.type = "button";
+          delBtn.addEventListener("click", function () {
+            openConfirmDialog({
+              title: "Delete branded document?",
+              message: "Permanently delete " + (d.docNumber || "this document") + " (" + (d.customerName || "") + ")?",
+              confirmLabel: "Delete document",
+              onConfirm: function () {
+                apiFetch("/api/portal/documents/" + encodeURIComponent(d.id), { method: "DELETE" }).then(function (r) {
+                  if (!r.ok) { showWorkspaceMessage("Could not delete document.", ""); return; }
+                  showWorkspaceMessage("", "Document deleted.");
+                  loadBrandedDocuments(mount, canEdit);
+                });
+              }
+            });
+          });
+          cell.appendChild(delBtn);
+        }
+        tdAct.appendChild(cell);
+        tr.appendChild(tdAct);
+        tbd.appendChild(tr);
+      });
+      tb.appendChild(tbd);
+      tw.appendChild(tb);
+      listPanel.appendChild(tw);
+    }
+    mount.appendChild(listPanel);
   }
 
   function renderCpoWorkspace(container, prjList, canEdit) {
@@ -2801,6 +3839,10 @@
 
   function loadUsers() {
     if (!currentUser || currentUser.role !== "admin") { return Promise.resolve(); }
+    var usersWrapInit = document.getElementById("users-table-wrap");
+    if (usersWrapInit && !usersWrapInit.children.length) {
+      renderSkeleton(usersWrapInit, "Team Accounts", "Loading workspace accounts...");
+    }
     return apiFetch("/api/portal/users").then(function (res) {
       if (!res.ok) { return null; }
       return res.json();
@@ -2982,17 +4024,24 @@
           delBtn.className = "portal-btn portal-btn-danger portal-btn-sm";
           delBtn.textContent = "Delete";
           delBtn.addEventListener("click", function () {
-            apiFetch("/api/portal/users/" + encodeURIComponent(u.id), {
-              method: "DELETE"
-            }).then(function (res) {
-              return res.json().then(function (json) { return { ok: res.ok, json: json }; });
-            }).then(function (result) {
-              if (!result.ok) {
-                showWorkspaceMessage(result.json.error || "Could not delete user.", "");
-                return;
+            openConfirmDialog({
+              title: "Delete team account?",
+              message: "Delete user \"" + (u.username || "") + "\" and revoke their access to Silabs Workspace?",
+              confirmLabel: "Delete user",
+              onConfirm: function () {
+                apiFetch("/api/portal/users/" + encodeURIComponent(u.id), {
+                  method: "DELETE"
+                }).then(function (res) {
+                  return res.json().then(function (json) { return { ok: res.ok, json: json }; });
+                }).then(function (result) {
+                  if (!result.ok) {
+                    showWorkspaceMessage(result.json.error || "Could not delete user.", "");
+                    return;
+                  }
+                  showWorkspaceMessage("", "User account deleted.");
+                  loadUsers();
+                });
               }
-              showWorkspaceMessage("", "User account deleted.");
-              loadUsers();
             });
           });
           tdDel.appendChild(delBtn);
@@ -3036,14 +4085,18 @@
       tabWorkspaceBtn.textContent = (isAdmin || wsRole === "ceo") ? "Role Workspaces" : (wsShort + " Tools");
       setHidden(tabWorkspaceBtn, !showRoleWorkspaceTab);
     }
-    activeRoleWs = isAdmin ? "admin" : wsRole;
+    activeRoleWs = standaloneWs || (isAdmin ? "admin" : wsRole);
     setHidden(tabUsersBtn, !isAdmin);
     setHidden(resetBtn, !isAdmin);
     setHidden(noticeComposePanel, !canEdit);
     setHidden(apkUploadPanel, !isAdmin);
 
     var initialTab = "overview";
-    if (!isAdmin && wsRole === "cfo") {
+    if (standaloneWs) {
+      initialTab = "workspace";
+      var wsTabsEl = document.getElementById("workspace-tabs");
+      if (wsTabsEl) { setHidden(wsTabsEl, true); }
+    } else if (!isAdmin && wsRole === "cfo") {
       initialTab = "finance";
     } else if (!isAdmin && showRoleWorkspaceTab) {
       initialTab = "workspace";
@@ -3057,6 +4110,13 @@
   }).then(function (status) {
     envManaged = Boolean(status.envManaged);
     setAuthMode(!status.configured, status.defaultUser || "admin");
+    return fetch("/api/portal/session", { credentials: "same-origin" }).then(function (r) {
+      return r.ok ? r.json() : null;
+    });
+  }).then(function (session) {
+    if (session && session.authenticated && session.user) {
+      enterWorkspace(session.user);
+    }
   }).catch(function () {
     setAuthMode(false, "admin");
   });
@@ -3086,9 +4146,14 @@
       body.confirmPassword = authConfirm.value;
     }
 
+    setButtonBusy(authSubmit, true, setupMode ? "Creating admin…" : "Signing in…");
     fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "SilabsWorkspace"
+      },
       body: JSON.stringify(body)
     }).then(function (res) {
       return res.json().then(function (json) {
@@ -3102,15 +4167,18 @@
       authToken = result.json.token;
       authPassword.value = "";
       authConfirm.value = "";
+      updatePasswordStrength(authPassword, setupPwMeter, false);
       setAuthMode(false, username);
       enterWorkspace(result.json.user);
     }).catch(function () {
       showAuthError("Unable to reach the server. Please try again.");
+    }).finally(function () {
+      setButtonBusy(authSubmit, false);
     });
   });
 
   logoutBtn.addEventListener("click", function () {
-    signOutLocal("");
+    performLogout();
   });
 
   refreshBtn.addEventListener("click", function () {
@@ -3119,25 +4187,33 @@
   });
 
   resetBtn.addEventListener("click", function () {
-    apiFetch("/api/portal/analytics/reset", {
-      method: "POST",
-      headers: { "X-Requested-With": "XMLHttpRequest" }
-    }).then(function (res) {
-      if (!res.ok) {
-        showWorkspaceMessage("Only administrators can reset analytics counters.", "");
-        return;
+    openConfirmDialog({
+      title: "Reset analytics counters?",
+      message: "This clears all tracked page views, card shares, enquiries, and outbound click totals back to zero.",
+      confirmLabel: "Reset counters",
+      onConfirm: function () {
+        apiFetch("/api/portal/analytics/reset", {
+          method: "POST"
+        }).then(function (res) {
+          if (!res.ok) {
+            showWorkspaceMessage("Only administrators can reset analytics counters.", "");
+            return;
+          }
+          showWorkspaceMessage("", "Analytics counters have been reset.");
+          loadAnalytics();
+        });
       }
-      showWorkspaceMessage("", "Analytics counters have been reset.");
-      loadAnalytics();
     });
   });
 
   if (noticeForm) {
     noticeForm.addEventListener("submit", function (event) {
       event.preventDefault();
+      var submitBtn = noticeForm.querySelector("button[type='submit']");
       var title = document.getElementById("notice-title").value.trim();
       var category = document.getElementById("notice-category").value;
       var body = document.getElementById("notice-body").value.trim();
+      setButtonBusy(submitBtn, true, "Publishing…");
       apiFetch("/api/portal/notices", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3152,6 +4228,8 @@
         noticeForm.reset();
         showWorkspaceMessage("", "Workspace notice published.");
         loadNotices();
+      }).finally(function () {
+        setButtonBusy(submitBtn, false);
       });
     });
   }
@@ -3246,6 +4324,8 @@
       var workspaceRole = wsRoleEl ? wsRoleEl.value : "general";
       var password = document.getElementById("new-user-password").value;
 
+      var submitBtn = createUserForm.querySelector("button[type='submit']");
+      setButtonBusy(submitBtn, true, "Creating…");
       apiFetch("/api/portal/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3264,8 +4344,11 @@
           return;
         }
         createUserForm.reset();
+        updatePasswordStrength(newUserPwInput, newUserPwMeter, false);
         showWorkspaceMessage("", "User " + username + " added.");
         loadUsers();
+      }).finally(function () {
+        setButtonBusy(submitBtn, false);
       });
     });
   }

@@ -1,0 +1,46 @@
+{
+  "id": "chro",
+  "shortTitle": "CHRO",
+  "title": "People & HR Workspace",
+  "owner": "Mr. Ishaya Hakuri",
+  "standardVersion": "1.0.0",
+  "status": "building",
+  "primaryDataSection": "hr",
+  "sharedModules": [
+    "overview",
+    "requests",
+    "notices"
+  ],
+  "kpis": [
+    {
+      "label": "Total Personnel",
+      "source": "hr"
+    },
+    {
+      "label": "Active Staff",
+      "source": "hr"
+    },
+    {
+      "label": "Onboarding",
+      "source": "hr"
+    },
+    {
+      "label": "On Leave",
+      "source": "hr"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Role Requests",
+      "href": "/portal/?tab=requests"
+    },
+    {
+      "label": "Team Notices",
+      "href": "/portal/?tab=notices"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "cfo",
+  "shortTitle": "CFO",
+  "title": "Financial Management Workspace",
+  "owner": "Miss. Simon Nancy Mshellia",
+  "standardVersion": "1.0.0",
+  "status": "active",
+  "primaryDataSection": "finance",
+  "sharedModules": [
+    "overview",
+    "finance",
+    "customers",
+    "requests",
+    "documents"
+  ],
+  "kpis": [
+    {
+      "label": "Total Cash Inflow",
+      "source": "finance"
+    },
+    {
+      "label": "Total Expenses",
+      "source": "finance"
+    },
+    {
+      "label": "Net Cash Flow",
+      "source": "finance"
+    },
+    {
+      "label": "Budget Utilization",
+      "source": "budgets"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Quotes & Invoices",
+      "href": "/portal/workspaces/cfo/"
+    },
+    {
+      "label": "Customers",
+      "href": "/portal/?tab=customers"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

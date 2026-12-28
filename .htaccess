@@ -7,7 +7,7 @@
 </IfModule>
 
 # Block direct HTTP access to internal Node/config/data/test files on Apache/LiteSpeed
-<FilesMatch "^(\.env.*|server\.js|package\.json|package-lock\.json|bun\.lock|README\.md|BUSINESS_AUDIT\.md|repo_description\.txt)$">
+<FilesMatch "^(\.env.*|server\.js|package\.json|package-lock\.json|tsconfig\.json|vercel\.json|bun\.lock|README\.md|BUSINESS_AUDIT\.md|repo_description\.txt)$|\.(sql|tmp|bak|log)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -18,12 +18,14 @@
 </FilesMatch>
 
 <IfModule mod_rewrite.c>
-  RewriteRule ^(tests|node_modules|\.git|\.github|\.aistudio)/ - [F,L]
+  RewriteRule ^(tests|database|node_modules|\.git|\.github|\.aistudio)/ - [F,L]
 </IfModule>
 
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Download-Options "noopen"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
   Header always set X-Frame-Options "SAMEORIGIN"
 </IfModule>

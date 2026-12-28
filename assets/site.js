@@ -114,6 +114,24 @@
 
       var channel = event.submitter && event.submitter.dataset.channel === "email" ? "email" : "whatsapp";
       trackEvent(channel === "email" ? "enquiry_email" : "enquiry_whatsapp", service);
+      if (typeof window.fetch === "function") {
+        try {
+          window.fetch("/portal/enquiry.php", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: name,
+              email: email,
+              service: service,
+              stage: stage,
+              budget: budget,
+              message: message,
+              channel: channel
+            }),
+            keepalive: true
+          }).catch(function () {});
+        } catch (_err) {}
+      }
       if (channel === "email") {
         var subject = "Project enquiry: " + service;
         if (feedback) { feedback.textContent = "Your email app should open with a draft. Review it and press Send there. Nothing has been sent yet."; }
@@ -460,4 +478,143 @@
       })
       .catch(function () {});
   }
+
+  /* ------------------------------------------------------------------------
+   * Landing Page Motion Controller
+   * Scroll progress hairline, header elevation, staggered scroll reveals,
+   * subtle hero parallax, and desktop lab-panel pointer tilt.
+   * Disabled automatically under prefers-reduced-motion: reduce.
+   * ------------------------------------------------------------------------ */
+  (function initLandingMotion() {
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) { return; }
+    if (typeof document.createElement !== "function" || !document.body || !document.documentElement) { return; }
+
+    var header = document.querySelector(".hero-stage .site-header");
+    var heroStage = document.querySelector(".hero-stage");
+    var progressBar = document.createElement("div");
+    progressBar.className = "scroll-progress-bar";
+    progressBar.setAttribute("aria-hidden", "true");
+    document.body.appendChild(progressBar);
+
+    var scrollTicking = false;
+    function updateScrollEffects() {
+      scrollTicking = false;
+      var scrollY = window.scrollY || window.pageYOffset || 0;
+      var docHeight = Math.max(1, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0));
+      var ratio = Math.min(1, Math.max(0, scrollY / docHeight));
+      progressBar.style.transform = "scaleX(" + ratio.toFixed(4) + ")";
+
+      if (header) {
+        if (scrollY > 36) { header.classList.add("is-scrolled"); }
+        else { header.classList.remove("is-scrolled"); }
+      }
+
+      if (heroStage && scrollY < 1050) {
+        heroStage.style.setProperty("--hero-bg-shift", Math.round(scrollY * 0.14) + "px");
+        heroStage.style.setProperty("--hero-art-shift", Math.round(scrollY * -0.06) + "px");
+      }
+    }
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("scroll", function () {
+        if (!scrollTicking) {
+          scrollTicking = true;
+          if (typeof window.requestAnimationFrame === "function") {
+            window.requestAnimationFrame(updateScrollEffects);
+          } else {
+            updateScrollEffects();
+          }
+        }
+      }, { passive: true });
+    }
+    updateScrollEffects();
+
+    /* Subtle desktop pointer tilt on the hero lab panel */
+    var heroArt = document.querySelector(".hero-stage .hero-art");
+    var labPanel = document.querySelector(".hero-stage .lab-panel");
+    var supportsFinePointer = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+    if (heroArt && labPanel && supportsFinePointer) {
+      var tiltRaf = 0;
+      var targetX = 0;
+      var targetY = 0;
+      heroArt.addEventListener("pointermove", function (event) {
+        var rect = heroArt.getBoundingClientRect();
+        var nx = (event.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+        var ny = (event.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+        targetY = nx * 9;
+        targetX = ny * -8;
+        if (!tiltRaf) {
+          tiltRaf = window.requestAnimationFrame(function () {
+            tiltRaf = 0;
+            labPanel.style.setProperty("--tilt-x", targetX.toFixed(2) + "deg");
+            labPanel.style.setProperty("--tilt-y", targetY.toFixed(2) + "deg");
+          });
+        }
+      });
+      heroArt.addEventListener("pointerleave", function () {
+        labPanel.style.setProperty("--tilt-x", "0deg");
+        labPanel.style.setProperty("--tilt-y", "0deg");
+      });
+    }
+
+    /* Staggered scroll-triggered section & card reveals */
+    if (!("IntersectionObserver" in window)) { return; }
+    document.documentElement.classList.add("has-motion");
+
+    var groups = [
+      { selector: ".offer-heading, .section-top, .academy-left, .about-copy, .contact-intro, .faq-layout > div:first-child", scale: false, stagger: 0 },
+      { selector: ".offer-card", scale: false, stagger: 80 },
+      { selector: ".service-card", scale: false, stagger: 65 },
+      { selector: ".product-card", scale: true, stagger: 75 },
+      { selector: ".partner-card", scale: false, stagger: 90 },
+      { selector: ".approach-steps article", scale: false, stagger: 85 },
+      { selector: ".faq-list details", scale: false, stagger: 55 },
+      { selector: ".learning-card, .about-graphic, .contact-form-card", scale: true, stagger: 0 },
+      { selector: ".org-node", scale: true, stagger: 65 },
+      { selector: ".director-mandate-card", scale: false, stagger: 65 }
+    ];
+
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) { return; }
+        entry.target.classList.add("is-revealed");
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.1, rootMargin: "0px 0px -36px 0px" });
+
+    var vh = window.innerHeight || 900;
+    groups.forEach(function (g) {
+      var nodes = document.querySelectorAll(g.selector);
+      nodes.forEach(function (node, idx) {
+        node.classList.add("reveal-item");
+        if (g.scale) { node.classList.add("reveal-scale"); }
+        if (g.stagger > 0) {
+          var delay = Math.min(320, (idx % 4) * g.stagger);
+          node.style.setProperty("--reveal-delay", delay + "ms");
+        }
+        var rect = node.getBoundingClientRect();
+        if (rect.top < vh * 0.92 && rect.bottom > 0) {
+          node.classList.add("is-revealed");
+        } else {
+          observer.observe(node);
+        }
+      });
+    });
+
+    /* Safety fallback: ensure nothing stays hidden after rapid scroll/jump */
+    var safetyTimer = window.setTimeout(function () {
+      document.querySelectorAll(".reveal-item:not(.is-revealed)").forEach(function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.top < (window.innerHeight || 900) * 1.15) {
+          el.classList.add("is-revealed");
+        }
+      });
+    }, 2500);
+    window.addEventListener("hashchange", function () {
+      window.clearTimeout(safetyTimer);
+      document.querySelectorAll(".reveal-item:not(.is-revealed)").forEach(function (el) {
+        el.classList.add("is-revealed");
+      });
+    });
+  }());
 }());

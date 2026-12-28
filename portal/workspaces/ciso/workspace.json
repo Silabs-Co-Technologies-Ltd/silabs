@@ -1,0 +1,47 @@
+{
+  "id": "ciso",
+  "shortTitle": "Comms & CISO",
+  "title": "Security & Compliance Workspace",
+  "owner": "Mr. Abubakar M. Sadiq",
+  "standardVersion": "1.0.0",
+  "status": "building",
+  "primaryDataSection": "security",
+  "sharedModules": [
+    "overview",
+    "requests",
+    "notices",
+    "directory"
+  ],
+  "kpis": [
+    {
+      "label": "Security Items",
+      "source": "security"
+    },
+    {
+      "label": "Open Risks",
+      "source": "security"
+    },
+    {
+      "label": "Mitigated / Closed",
+      "source": "security"
+    },
+    {
+      "label": "Active Notices",
+      "source": "notices"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Role Requests",
+      "href": "/portal/?tab=requests"
+    },
+    {
+      "label": "Team Notices",
+      "href": "/portal/?tab=notices"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

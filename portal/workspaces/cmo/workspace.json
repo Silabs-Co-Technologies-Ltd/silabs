@@ -1,0 +1,48 @@
+{
+  "id": "cmo",
+  "shortTitle": "CMO",
+  "title": "Marketing & Pipeline Workspace",
+  "owner": "Mr. Ahmad Abdullahi",
+  "standardVersion": "1.0.0",
+  "status": "building",
+  "primaryDataSection": "marketing",
+  "sharedModules": [
+    "overview",
+    "customers",
+    "requests",
+    "directory",
+    "documents"
+  ],
+  "kpis": [
+    {
+      "label": "Active Pipeline",
+      "source": "marketing"
+    },
+    {
+      "label": "Closed Won Value",
+      "source": "marketing"
+    },
+    {
+      "label": "Open Opportunities",
+      "source": "marketing"
+    },
+    {
+      "label": "Website Enquiries",
+      "source": "analytics"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Customers & Leads",
+      "href": "/portal/?tab=customers"
+    },
+    {
+      "label": "Product Shares",
+      "href": "/portal/?tab=directory"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

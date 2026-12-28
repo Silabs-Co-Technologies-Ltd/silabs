@@ -1,0 +1,47 @@
+{
+  "id": "coo",
+  "shortTitle": "COO",
+  "title": "Operations & SOP Workspace",
+  "owner": "Mr. Ishaq Muhammad Idris",
+  "standardVersion": "1.0.0",
+  "status": "building",
+  "primaryDataSection": "operations",
+  "sharedModules": [
+    "overview",
+    "customers",
+    "requests",
+    "notices"
+  ],
+  "kpis": [
+    {
+      "label": "Open SOP Tasks",
+      "source": "operations"
+    },
+    {
+      "label": "High Priority",
+      "source": "operations"
+    },
+    {
+      "label": "Open Requests",
+      "source": "requests"
+    },
+    {
+      "label": "Active Customers",
+      "source": "customers"
+    }
+  ],
+  "quickActions": [
+    {
+      "label": "Customers",
+      "href": "/portal/?tab=customers"
+    },
+    {
+      "label": "Role Requests",
+      "href": "/portal/?tab=requests"
+    },
+    {
+      "label": "Main Hub",
+      "href": "/portal/"
+    }
+  ]
+}

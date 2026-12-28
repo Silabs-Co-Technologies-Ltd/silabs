@@ -112,9 +112,59 @@ const SILABS_WORKSPACE_ROLES = [
 function silabs_send_security_headers(): void
 {
     header('X-Content-Type-Options: nosniff');
+    header('X-Download-Options: noopen');
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    header('Cross-Origin-Opener-Policy: same-origin');
     header('Cache-Control: no-store, no-cache, must-revalidate');
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+    if ($isHttps) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
+function silabs_check_rate_limit(string $bucket, string $identifier, int $maxCount, int $windowSeconds, bool $increment = true): bool
+{
+    silabs_ensure_data_dir();
+    $filePath = SILABS_DATA_DIR . DIRECTORY_SEPARATOR . 'rate_limits.json';
+    $key = $bucket . ':' . hash('sha256', $identifier !== '' ? $identifier : 'unknown');
+    $now = time();
+
+    $handle = fopen($filePath, 'c+b');
+    if ($handle === false) {
+        return false;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return false;
+    }
+    $raw = stream_get_contents($handle);
+    $data = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+    if (!is_array($data)) {
+        $data = [];
+    }
+    foreach ($data as $k => $entry) {
+        if (!is_array($entry) || ($now - (int) ($entry['start'] ?? 0)) > max($windowSeconds, 900)) {
+            unset($data[$k]);
+        }
+    }
+    $entry = $data[$key] ?? ['count' => 0, 'start' => $now];
+    if (($now - (int) ($entry['start'] ?? 0)) > $windowSeconds) {
+        $entry = ['count' => 0, 'start' => $now];
+    }
+    $limited = ((int) $entry['count']) >= $maxCount;
+    if ($increment && !$limited) {
+        $entry['count'] = ((int) $entry['count']) + 1;
+        $data[$key] = $entry;
+    }
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, (string) json_encode($data));
+    fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $limited;
 }
 
 function silabs_ensure_data_dir(): void
@@ -1228,7 +1278,113 @@ function silabs_workspace_defaults(): array
                 'updatedAt' => $m1,
             ],
         ],
+        'billingSettings' => [
+            'companyName' => 'Silabs And Co Technologies Ltd',
+            'tagline' => 'Technology for Everyone',
+            'domain' => 'https://silabs.com.ng',
+            'email' => 'silabtechnologies@gmail.com',
+            'phone' => '+234 903 993 0006',
+            'address' => 'Nigeria',
+            'bankName' => '',
+            'accountName' => 'Silabs And Co Technologies Ltd',
+            'accountNumber' => '',
+            'sortCode' => '',
+            'tin' => '',
+            'vatRate' => 7.5,
+            'paymentNote' => 'Please quote the document number on your transfer narration.',
+            'nextQuoteSeq' => 2,
+            'nextInvoiceSeq' => 2,
+            'nextReceiptSeq' => 1,
+        ],
+        'documents' => [
+            [
+                'id' => 'doc_seed_1',
+                'type' => 'quote',
+                'docNumber' => 'QT-2026-001',
+                'status' => 'Sent',
+                'customerId' => 'cus_seed_4',
+                'customerName' => 'Lumina Portrait Studio',
+                'customerContact' => 'Amina Yusuf',
+                'customerEmail' => 'studio@luminaportrait.ng',
+                'customerPhone' => '+234 816 204 9182',
+                'issueDate' => $today,
+                'dueDate' => gmdate('Y-m-d', strtotime('+14 days')),
+                'vatEnabled' => true,
+                'vatRate' => 7.5,
+                'items' => [
+                    ['description' => 'OvaAI Team License & Batch Export Onboarding', 'qty' => 1, 'unitPrice' => 180000],
+                ],
+                'subtotal' => 180000,
+                'vatAmount' => 13500,
+                'total' => 193500,
+                'notes' => 'Valid for 14 days from issue date. Includes Android APK setup & training.',
+                'linkedDocId' => '',
+                'createdBy' => 'System',
+                'createdAt' => $today,
+                'updatedAt' => $today,
+            ],
+            [
+                'id' => 'doc_seed_2',
+                'type' => 'invoice',
+                'docNumber' => 'INV-2026-001',
+                'status' => 'Paid',
+                'customerId' => 'cus_seed_1',
+                'customerName' => 'Royal Crest Suites & Resorts',
+                'customerContact' => 'Tunde Adeyemi',
+                'customerEmail' => 'ops@royalcrestsuites.ng',
+                'customerPhone' => '+234 803 411 2290',
+                'issueDate' => $m1,
+                'dueDate' => $today,
+                'vatEnabled' => true,
+                'vatRate' => 7.5,
+                'items' => [
+                    ['description' => 'iRoya Hospitality Suite — Initial Deployment Milestone', 'qty' => 1, 'unitPrice' => 620000],
+                ],
+                'subtotal' => 620000,
+                'vatAmount' => 46500,
+                'total' => 666500,
+                'notes' => 'Initial multi-branch front-desk booking and room inventory rollout.',
+                'linkedDocId' => '',
+                'createdBy' => 'System',
+                'createdAt' => $m1,
+                'updatedAt' => $today,
+            ],
+        ],
     ];
+}
+
+function silabs_parse_budget_value(string $raw): int
+{
+    if (preg_match('/\d[\d,]*/', $raw, $m) !== 1) {
+        return 0;
+    }
+    $val = (int) str_replace(',', '', $m[0]);
+    return $val > 0 ? $val : 0;
+}
+
+function silabs_format_doc_number(string $type, int $seq): string
+{
+    $year = gmdate('Y');
+    $prefix = $type === 'invoice' ? 'INV' : ($type === 'receipt' ? 'RCP' : 'QT');
+    return sprintf('%s-%s-%03d', $prefix, $year, max(1, $seq));
+}
+
+function silabs_has_doc_read_access(?array $user): bool
+{
+    if ($user === null) {
+        return false;
+    }
+    $wsRole = (string) ($user['workspaceRole'] ?? ($user['role'] === 'admin' ? 'admin' : 'general'));
+    return ($user['role'] ?? '') === 'admin' || in_array($wsRole, ['cfo', 'ceo', 'cmo', 'coo'], true);
+}
+
+function silabs_has_doc_write_access(?array $user): bool
+{
+    if ($user === null || ($user['role'] ?? 'viewer') === 'viewer') {
+        return false;
+    }
+    $wsRole = (string) ($user['workspaceRole'] ?? ($user['role'] === 'admin' ? 'admin' : 'general'));
+    return ($user['role'] ?? '') === 'admin' || in_array($wsRole, ['cfo', 'ceo', 'cmo'], true);
 }
 
 function silabs_read_workspace(): array
@@ -1240,7 +1396,13 @@ function silabs_read_workspace(): array
         return $defaults;
     }
     foreach ($defaults as $section => $seed) {
-        if (!isset($data[$section]) || !is_array($data[$section])) {
+        if ($section === 'billingSettings') {
+            if (!isset($data['billingSettings']) || !is_array($data['billingSettings'])) {
+                $data['billingSettings'] = $seed;
+            } else {
+                $data['billingSettings'] = array_merge($seed, $data['billingSettings']);
+            }
+        } elseif (!isset($data[$section]) || !is_array($data[$section])) {
             $data[$section] = $seed;
         }
     }
@@ -1399,4 +1561,127 @@ function silabs_build_product_shares_payload(bool $includeStats = true): array
     }, $list);
 }
 
+function silabs_check_workspace_standards(): array
+{
+    $wsRoot = __DIR__ . DIRECTORY_SEPARATOR . 'workspaces';
+    $standardPath = $wsRoot . DIRECTORY_SEPARATOR . 'workspace-standard.json';
+    $standard = silabs_read_json($standardPath, []);
+    $stdVersion = (string) ($standard['standardVersion'] ?? '1.0.0');
+    $roles = is_array($standard['roles'] ?? null) ? $standard['roles'] : [];
+    $reqFiles = is_array($standard['requiredFiles'] ?? null) ? $standard['requiredFiles'] : ['index.html', 'index.php', 'README.md', 'workspace.json'];
+    $reqHtml = is_array($standard['requiredHtmlElements'] ?? null) ? $standard['requiredHtmlElements'] : [];
+    $forbiddenHtml = is_array($standard['forbiddenHtmlPatterns'] ?? null) ? $standard['forbiddenHtmlPatterns'] : [];
+    $sharedAssets = is_array($standard['sharedAssets'] ?? null) ? $standard['sharedAssets'] : [];
+    $allowedStatuses = is_array($standard['allowedManifestStatuses'] ?? null) ? $standard['allowedManifestStatuses'] : ['active', 'building', 'planned'];
 
+    $results = [];
+    $compliantCount = 0;
+
+    foreach ($roles as $roleKey => $meta) {
+        $roleKey = (string) $roleKey;
+        $roleDir = $wsRoot . DIRECTORY_SEPARATOR . $roleKey;
+        $issues = [];
+        $passed = 0;
+        $manifest = null;
+
+        if (!is_dir($roleDir)) {
+            $issues[] = ['code' => 'MISSING_DIR', 'message' => "Folder /portal/workspaces/{$roleKey}/ is missing."];
+        } else {
+            foreach ($reqFiles as $f) {
+                if (is_file($roleDir . DIRECTORY_SEPARATOR . $f)) {
+                    $passed++;
+                } else {
+                    $issues[] = ['code' => 'MISSING_FILE', 'message' => "Missing required file: {$f}"];
+                }
+            }
+            $manifestFile = $roleDir . DIRECTORY_SEPARATOR . 'workspace.json';
+            if (is_file($manifestFile)) {
+                $decoded = json_decode((string) file_get_contents($manifestFile), true);
+                if (!is_array($decoded)) {
+                    $issues[] = ['code' => 'MANIFEST_JSON', 'message' => 'workspace.json is invalid JSON.'];
+                } else {
+                    $manifest = $decoded;
+                    if (($manifest['id'] ?? '') !== $roleKey) {
+                        $issues[] = ['code' => 'MANIFEST_ID', 'message' => "workspace.json id must equal {$roleKey}."];
+                    }
+                    if (($manifest['standardVersion'] ?? '') !== $stdVersion) {
+                        $issues[] = ['code' => 'STANDARD_VERSION', 'message' => "Expected standardVersion {$stdVersion}."];
+                    }
+                    if (!in_array((string) ($manifest['status'] ?? ''), $allowedStatuses, true)) {
+                        $issues[] = ['code' => 'MANIFEST_STATUS', 'message' => 'Invalid manifest status.'];
+                    }
+                    if (!is_array($manifest['kpis'] ?? null) || count($manifest['kpis']) !== 4) {
+                        $issues[] = ['code' => 'MANIFEST_KPIS', 'message' => 'kpis must define exactly 4 items.'];
+                    }
+                    $passed++;
+                }
+            }
+            $htmlFile = $roleDir . DIRECTORY_SEPARATOR . 'index.html';
+            if (is_file($htmlFile)) {
+                $html = (string) file_get_contents($htmlFile);
+                foreach (['css', 'portalJs', 'chartsJs', 'logo'] as $ak) {
+                    $assetVal = (string) ($sharedAssets[$ak] ?? '');
+                    if ($assetVal !== '') {
+                        if (strpos($html, $assetVal) !== false) {
+                            $passed++;
+                        } else {
+                            $issues[] = ['code' => 'ASSET_DRIFT', 'message' => "Missing canonical {$ak}."];
+                        }
+                    }
+                }
+                foreach ($reqHtml as $tok) {
+                    if (strpos($html, (string) $tok) !== false) {
+                        $passed++;
+                    } else {
+                        $issues[] = ['code' => 'SHELL_ELEMENT', 'message' => "Missing {$tok}."];
+                    }
+                }
+                if (strpos($html, 'window.SILABS_STANDALONE_WORKSPACE = "' . $roleKey . '"') !== false) {
+                    $passed++;
+                } else {
+                    $issues[] = ['code' => 'ROLE_MARKER', 'message' => 'Missing standalone role marker.'];
+                }
+                $lowerHtml = strtolower($html);
+                foreach ($forbiddenHtml as $rule) {
+                    $pat = strtolower((string) ($rule['pattern'] ?? ''));
+                    if ($pat !== '' && strpos($lowerHtml, $pat) !== false) {
+                        $issues[] = ['code' => 'FORBIDDEN_HTML', 'message' => "Contains forbidden pattern: {$rule['pattern']}"];
+                    }
+                }
+            }
+            $phpFile = $roleDir . DIRECTORY_SEPARATOR . 'index.php';
+            if (is_file($phpFile)) {
+                $php = (string) file_get_contents($phpFile);
+                if (strpos($php, 'declare(strict_types=1);') !== false && strpos($php, "\$SILABS_LOCKED_WORKSPACE = '{$roleKey}';") !== false) {
+                    $passed++;
+                } else {
+                    $issues[] = ['code' => 'PHP_LOCK', 'message' => 'index.php bootstrap contract mismatch.'];
+                }
+            }
+        }
+
+        $isOk = empty($issues);
+        if ($isOk) {
+            $compliantCount++;
+        }
+        $results[] = [
+            'id' => $roleKey,
+            'short' => (string) ($manifest['shortTitle'] ?? $meta['short'] ?? strtoupper($roleKey)),
+            'owner' => (string) ($manifest['owner'] ?? $meta['owner'] ?? '—'),
+            'status' => (string) ($manifest['status'] ?? 'unknown'),
+            'standardVersion' => (string) ($manifest['standardVersion'] ?? ''),
+            'compliant' => $isOk,
+            'passedCount' => $passed,
+            'issueCount' => count($issues),
+            'issues' => $issues,
+        ];
+    }
+
+    return [
+        'standardVersion' => $stdVersion,
+        'totalWorkspaces' => count($results),
+        'compliantCount' => $compliantCount,
+        'driftCount' => count($results) - $compliantCount,
+        'workspaces' => $results,
+    ];
+}

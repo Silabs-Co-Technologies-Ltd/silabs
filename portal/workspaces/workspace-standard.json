@@ -1,0 +1,149 @@
+{
+  "standardVersion": "1.0.0",
+  "organization": "Silabs And Co Technologies Ltd",
+  "domain": "https://silabs.com.ng",
+  "hubPath": "/portal/",
+  "workspaceBasePath": "/portal/workspaces/",
+  "requiredFiles": [
+    "index.html",
+    "index.php",
+    "README.md",
+    "workspace.json"
+  ],
+  "sharedAssets": {
+    "css": "/portal/portal.css?v=20261226-2",
+    "portalJs": "/portal/portal.js?v=20261226-2",
+    "chartsJs": "/portal/finance-charts.js?v=20261214-1",
+    "logo": "/assets/silabs-official.webp",
+    "fonts": [
+      "DM+Sans",
+      "Manrope"
+    ],
+    "themeColor": "#00006A"
+  },
+  "designTokens": {
+    "navy": "#00006A",
+    "royal": "#3130BC",
+    "ink": "#10154d",
+    "muted": "#5a6584",
+    "border": "#dde1f4",
+    "bg": "#f5f7fd",
+    "soft": "#eef0ff"
+  },
+  "requiredHtmlElements": [
+    "id=\"auth-view\"",
+    "id=\"workspace-view\"",
+    "id=\"workspace-tabs\"",
+    "id=\"user-badge\"",
+    "id=\"logout-btn\"",
+    "id=\"print-doc-overlay\"",
+    "id=\"confirm-dialog-overlay\"",
+    "id=\"portal-toast-region\"",
+    "href=\"/portal/\"",
+    "href=\"/\"",
+    "name=\"robots\" content=\"noindex,nofollow\""
+  ],
+  "requiredManifestFields": [
+    "id",
+    "shortTitle",
+    "title",
+    "owner",
+    "standardVersion",
+    "status",
+    "primaryDataSection",
+    "sharedModules",
+    "kpis",
+    "quickActions"
+  ],
+  "allowedManifestStatuses": [
+    "active",
+    "building",
+    "planned"
+  ],
+  "allowedSharedModules": [
+    "overview",
+    "finance",
+    "customers",
+    "requests",
+    "directory",
+    "notices",
+    "apks",
+    "users",
+    "documents"
+  ],
+  "forbiddenHtmlPatterns": [
+    { "pattern": "localStorage.", "reason": "Never store tokens or workspace secrets in localStorage; reuse the HttpOnly session cookie." },
+    { "pattern": "window.alert(", "reason": "Use inline .portal-alert banners instead of blocking browser alert dialogs." },
+    { "pattern": "window.open(", "reason": "Use in-app links or #print-doc-overlay instead of window.open popups." },
+    { "pattern": "<style", "reason": "Reuse /portal/portal.css design tokens instead of inline <style> blocks." },
+    { "pattern": "cdn.tailwindcss", "reason": "Do not load external CSS frameworks inside executive workspaces." },
+    { "pattern": "bootstrap.min.css", "reason": "Do not load external CSS frameworks inside executive workspaces." }
+  ],
+  "forbiddenCustomJsPatterns": [
+    { "pattern": "innerHTML", "reason": "Use safe DOM creation (createElement + textContent) instead of innerHTML." },
+    { "pattern": "outerHTML", "reason": "Use safe DOM creation instead of outerHTML." },
+    { "pattern": "document.write(", "reason": "document.write is disallowed." },
+    { "pattern": "eval(", "reason": "Dynamic code execution is disallowed." },
+    { "pattern": "localStorage.", "reason": "Never store auth tokens or secrets in localStorage." },
+    { "pattern": "window.alert(", "reason": "Use inline .portal-alert messages instead of alert()." },
+    { "pattern": "window.open(", "reason": "Avoid popup windows; use standard navigation or in-app overlays." }
+  ],
+  "roles": {
+    "admin": {
+      "short": "Admin",
+      "title": "System Administrator Workspace",
+      "owner": "System Administrator",
+      "primaryDataSection": "audit",
+      "desc": "Users, APK releases, backups, uniformity checks, and workspace audit logs."
+    },
+    "ceo": {
+      "short": "CEO & CTO",
+      "title": "Executive & Engineering Workspace",
+      "owner": "Mr. Sarverun Simeon Tertese",
+      "primaryDataSection": "executive",
+      "desc": "Strategic architecture roadmap, R&D initiatives, company KPIs, and workspace governance."
+    },
+    "coo": {
+      "short": "COO",
+      "title": "Operations & SOP Workspace",
+      "owner": "Mr. Ishaq Muhammad Idris",
+      "primaryDataSection": "operations",
+      "desc": "Daily runbooks, vendor SLAs, and delivery coordination."
+    },
+    "cfo": {
+      "short": "CFO",
+      "title": "Financial Management Workspace",
+      "owner": "Miss. Simon Nancy Mshellia",
+      "primaryDataSection": "finance",
+      "desc": "Budgets, cash flow ledger, branded PDF quotes, invoices, and receipts."
+    },
+    "ciso": {
+      "short": "Comms & CISO",
+      "title": "Security & Compliance Workspace",
+      "owner": "Mr. Abubakar M. Sadiq",
+      "primaryDataSection": "security",
+      "desc": "Security audits, NDPR compliance register, and stakeholder communications."
+    },
+    "cpo": {
+      "short": "CPO",
+      "title": "Project Delivery Workspace",
+      "owner": "Miss. Abel Priscilla",
+      "primaryDataSection": "projects",
+      "desc": "Project delivery board, milestones, sprints, and client rollouts."
+    },
+    "cmo": {
+      "short": "CMO",
+      "title": "Marketing & Pipeline Workspace",
+      "owner": "Mr. Ahmad Abdullahi",
+      "primaryDataSection": "marketing",
+      "desc": "Sales pipeline, website leads, commercial partnerships, and campaigns."
+    },
+    "chro": {
+      "short": "CHRO",
+      "title": "People & HR Workspace",
+      "owner": "Mr. Ishaya Hakuri",
+      "primaryDataSection": "hr",
+      "desc": "Staff directory, onboarding status, leave management, and recruitment."
+    }
+  }
+}

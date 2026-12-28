@@ -1,0 +1,13 @@
+<FilesMatch "^(workspace-standard\.json|WORKSPACE_STANDARD\.md|check-workspaces\.mjs|workspace\.json|README\.md)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^_template(/|$) - [F,L]
+</IfModule>

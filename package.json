@@ -7,8 +7,9 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "esbuild portal/src/finance-charts.tsx --bundle --format=iife --global-name=SilabsFinanceCharts --minify --outfile=portal/finance-charts.js --define:process.env.NODE_ENV=\\\"production\\\" && node --check server.js && node --check assets/site.js && node --check portal/portal.js",
-    "lint": "tsc --noEmit && node --check server.js && node --check assets/site.js && node --check portal/portal.js",
-    "test": "node tests/contact-flow.cjs"
+    "lint": "tsc --noEmit && node --check server.js && node --check assets/site.js && node --check portal/portal.js && node --check portal/workspaces/check-workspaces.mjs",
+    "check:workspaces": "node portal/workspaces/check-workspaces.mjs",
+    "test": "node tests/contact-flow.cjs && node portal/workspaces/check-workspaces.mjs"
   },
   "dependencies": {
     "@types/react": "^19.3.3",
